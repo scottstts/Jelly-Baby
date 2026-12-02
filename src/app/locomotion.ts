@@ -27,6 +27,9 @@ export class Locomotion {
   }
   /** Emitted only when the ordinary locomotion jump actually launches. */
   onJump:()=>void=()=>{};
+  /** Authored posture: rest-space node targets that replace the procedural stride. */
+  pose:((rig:Locomotion,h:number)=>Float64Array)|null=null;
+  get gait(){return this.gaitWeight;}
   readonly body:SoftBody;
   constructor(body:SoftBody) {
     this.body=body;
@@ -65,15 +68,19 @@ export class Locomotion {
     const ax=(this.move.x*targetSpeed-this.velocity.x)*48*drive*recovery;
     const az=(this.move.z*targetSpeed-this.velocity.z)*48*drive*recovery;
     const muscle=(this.grounded?1:.22)*recovery;
+    const posed=this.pose?.(this,h);
     for(let i=0;i<b.mass.length;i++) {
       const j=i*3;
-      const rx=b.rest[j]-this.restCenter.x;
+      let rx=b.rest[j]-this.restCenter.x;
       let ry=b.rest[j+1]-this.restCenter.y,rz=b.rest[j+2]-this.restCenter.z;
       const foot=Math.max(0,1-b.rest[j+1]/.023);
       const arm=Math.max(0,Math.min(1,(Math.abs(rx)-.030)/.016));
-      const stride=Math.sin(this.phase+(rx<0?0:Math.PI))*this.gaitWeight;
-      rz+=stride*(foot*.009-arm*.004);
-      ry+=Math.max(0,stride)*foot*.006;
+      if(posed){rx=posed[j]-this.restCenter.x;ry=posed[j+1]-this.restCenter.y;rz=posed[j+2]-this.restCenter.z;}
+      else {
+        const stride=Math.sin(this.phase+(rx<0?0:Math.PI))*this.gaitWeight;
+        rz+=stride*(foot*.009-arm*.004);
+        ry+=Math.max(0,stride)*foot*.006;
+      }
       const tx=rx*co+rz*si, tz=rz*co-rx*si;
       // A force-controlled posture leaves shear, volume, contact and recoil to XPBD.
       const k=foot>0?1800:1000;

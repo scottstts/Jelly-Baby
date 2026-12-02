@@ -1,0 +1,139 @@
+# Big fat fish (second character)
+
+The character button in the top-right group swaps the jelly baby for an opaque
+character built from one authored GLB. She uses the same soft-body solver, force
+rig, grabbing, input, camera, floor and sound as the jelly baby. She does not
+use worlds, facilities, portals, flavors, caustics or the optical proxy: while
+she is out, the table is bare.
+
+## Switching is a pause, not a teardown
+
+`CharacterSwitch` never disposes or resets the jelly baby. `pauseJelly` hides the
+three world roots and the baby, disables every `Facilities` manager, parks the
+world-dependent `Input` callbacks, and zeroes the caustic strength;
+`resumeJelly` puts back exactly what it saved. The jelly's body is not stepped
+in between, so a paused swing ride or toy-world visit continues from the same
+instant. Consequences worth knowing:
+
+- Anything new that is world- or jelly-specific and lives outside the three
+  world roots / `baby.group` must be added to `pauseJelly`/`resumeJelly`, or it
+  will stay visible or keep running beside the fish.
+- Lighting can change while the jelly is away. `resumeJelly` therefore always
+  reruns the jelly's lighting derivatives (`refreshJellyLighting`), which also
+  hands the floor shadow field back (below).
+- The first visit lazy-loads `fish-session.ts` (and with it GLTFLoader), builds
+  the cage, and warms pipelines behind the loading card. Later switches are
+  immediate. The GLB is deliberately not a startup preload.
+
+## One GLB, cage built at load
+
+`src/assets/model/big-fat-fish.glb` is the only runtime asset: mesh, texture,
+five-bone rig (`root`, `body`, `head`, `leg.L`, `leg.R`), the `walk` and `jump`
+clips, and a `_FACE` vertex attribute marking the bare head-skin shell. It is
+the authored source as well: there is no separate input mesh or generation
+script, so any change to the mesh, rig or clips is made by editing this file
+in Blender and re-exporting it with the same bone, clip and attribute names.
+
+There is no packed cage file. `src/physics/mesh-cage.ts` builds the same kind of
+lattice cage as `scripts/model-cage.mjs`, at load (~50 ms), from the triangles:
+
+- The mesh is ~60 overlapping, partly open shells, so signed volume and single
+  parity rays are unreliable. Occupancy is a per-axis signed-crossing winding
+  count with a two-of-three vote; this is also what makes the space under the
+  skirt solid.
+- A lattice plane is forced onto `x = 0` so left and right legs get mirrored
+  elements.
+- `reinforceCage` raises the material volume of leg elements. With the uniform
+  jelly material her stub legs are crushed by the head (6 mm sag at 8 cm tall);
+  volume is the only per-element stiffness the solver has, and it also lowers
+  the centre of mass. If per-element moduli are ever added to the kernel, this
+  should move to them.
+- Cage pitch matches the jelly (7.5 mm → ~800 nodes / ~3,050 tets), keeping her
+  inside the jelly's solver budget. A finer cage would resolve the legs better
+  but costs proportionally more per substep.
+
+## Clips drive the force rig, not the mesh
+
+The CPU-deformed surface stays the single source of truth (rendering, picking,
+grabs), so the clips never skin the rendered mesh. Instead:
+
+1. `cageSkinWeights` gives each cage node the bone weights of the vertices
+   embedded around it (interior nodes inherit from neighbours).
+2. `bakePoseClips` evaluates each clip once and stores per-frame rest-space node
+   targets, with root-bone motion removed — travel and flight belong to the
+   solver.
+3. `Locomotion.pose` (optional; unset for the jelly, whose arithmetic is
+   unchanged) replaces the procedural stride with those targets. `FishGait`
+   scrubs the walk by the rig's own stride phase and gait weight, so cadence and
+   blending still come from `Locomotion`.
+
+The jump clip's anticipation crouch is skipped because the solver launches on
+the same step as the input, as it does for the jelly. The airborne tuck is held
+until the solver reports a landing; only then does the landing squash play.
+Clip time alone is not trusted for either.
+
+`WALK_SPEED_SCALE`/`WALK_CADENCE_SCALE` in `fish-session.ts` are what make the
+walk read as baby steps; they are the only locomotion values that differ from
+the jelly.
+
+## Opaque rendering and the shared floor shadow
+
+She is a `MeshPhysicalNodeMaterial` with the GLB texture, lit by the scene
+environment (no local reflection probe, no transmission).
+
+Every ground receiver already samples the jelly's projected shadow/contact
+field (`optics.shadowTexture` and its origin/span uniforms). `OpaqueShadow`
+rasterises her silhouette into that same field from a worker, reusing
+`OpticalShadowField`, rather than adding a second shadow path or recompiling
+floor materials. Only one character owns the field at a time: whoever takes it
+must clear and re-trace it (`OpaqueShadow.refresh`, or the jelly's
+`transport.refreshLighting`). She casts no shadow onto facility surfaces, which
+is fine only because no facility is visible with her.
+
+## Painted face
+
+The GLB's face is blank. `fish/face.ts` draws eyes, lashes, mouth and blush in
+the material from the rest-pose front projection (`restPosition`), so the face
+deforms with the soft body and costs a few uniform writes per frame.
+
+- The layout was measured off `refs/big-fat-fish-ref.webp` in reference pixels
+  and placed by overlaying the reference on a matched render
+  (`dev-assets/big-fat-fish-face.html?overlay=…`). Judging by eye at game zoom
+  was not accurate enough; an earlier layout sat 2% of her height too high and
+  hid the eyes under the bangs. Re-use the overlay for any face change.
+- Align the overlay on the face contour (cheek edges, chin, collar bow), not
+  on the whole silhouette. Her generated head and hair differ from the
+  reference, and her face is about 12% larger relative to her head, so a
+  silhouette match put the eyes too small, too close together and under the
+  bangs. `PX` and `CHIN` in `face.ts` are the face-contour calibration; with
+  them every feature uses its measured reference-pixel offset unchanged. The
+  matched view is
+  `?overlay=.5&rw=1617&rx=-216&ry=-314&dist=.42&ty=.046&fov=6` at a 1024×768
+  viewport.
+- The reference head is turned slightly, so its two eyes differ in height; the
+  symmetric layout sits between them, biased toward the nearer (lower) eye.
+- The eye is traced, not designed. Outline points were read off a 7× crop of
+  the reference's more frontal eye and fitted: the lash is the band between
+  the eye opening and a larger ellipse on the same centre (13 px over the top,
+  17 px down the outer side), cut by a diagonal from the pointed outer corner
+  into a tail, tapering toward the nose into two red-brown wisps, with a short
+  red-brown lid line above the inner half. Earlier hand-shaped lashes (a thin
+  offset crescent with a separate corner blade) read as slanted or "not the
+  reference" even when correctly placed. The iris, not the sclera, defines the
+  eye's bottom and inner edge.
+- The texture's skin is tanner than the reference. `fish.ts` lifts it toward
+  the reference's tone on every skin-coloured texel (keyed so gold trim and
+  white cloth are untouched) plus the whole head shell, so face, hands and legs
+  keep one complexion.
+- Expressions are sequenced, never cross-faded: lids shut first, then the
+  closed shape grows out of the lid line. Cross-fading left a ghosted
+  half-transparent eye mid-transition.
+- Timing reuses `FaceExpression` (grab → cry, release → laugh, blinks). The cry
+  eyes are the jelly baby's folded oval reproduced in 2D; the laugh is also held
+  while she is airborne from a hop.
+
+## Dev pages
+
+Served by the dev server, never bundled: `dev-assets/big-fat-fish-preview.html`
+plays the raw skeletal clips; `dev-assets/big-fat-fish-face.html` is the
+close-up expression lab with the reference overlay.

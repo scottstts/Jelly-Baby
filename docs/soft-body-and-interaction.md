@@ -263,6 +263,10 @@ the body. A jump queues a `.43` m/s base vertical impulse with a little extra
 impulse at low rest-space nodes, subject to grounded state and a `.24` s
 cooldown. The resulting flight and landing are still solved by the soft body.
 
+`Locomotion.pose` optionally replaces the procedural stride with authored
+rest-space node targets; the jelly leaves it unset. See
+[Big fat fish](big-fat-fish.md).
+
 Facilities temporarily own posture and vertical support while active. Normal
 locomotion is skipped during that handoff; the active facility drives nodes and
 the soft-body solver remains responsible for deformation, contact, and recoil.

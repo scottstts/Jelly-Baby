@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Big Fat Fish · face lab</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#f1f1f1;font:12px ui-sans-serif,-apple-system,sans-serif;color:#394028}
+  canvas{display:block;width:100%;height:100%}
+  nav{position:fixed;top:12px;left:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#ffffffc8;padding:8px 12px;border-radius:12px}
+  label{display:flex;gap:6px;align-items:center}
+  img{position:fixed;right:12px;bottom:12px;width:min(34vw,360px);border-radius:10px;box-shadow:0 4px 20px #0003}
+</style>
+</head>
+<body>
+<nav>
+  <label>blink <input id="blink" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label>laugh <input id="laugh" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label>cry <input id="sob" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label><input id="live" type="checkbox"> animate</label>
+</nav>
+<img src="../refs/big-fat-fish-ref.webp" alt="reference">
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { loadFishModel } from '../src/graphics/character/fish/model.ts';
+import { buildMeshCage } from '../src/physics/mesh-cage.ts';
+import { SoftBody } from '../src/physics/soft-body.js';
+import { Fish } from '../src/graphics/character/fish/fish.ts';
+
+const query=new URLSearchParams(location.search);
+const renderer=new THREE.WebGPURenderer({antialias:true});
+renderer.toneMapping=THREE.NeutralToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#f1f1f1');
+const camera=new THREE.PerspectiveCamera(20,1,.01,5);camera.position.set(0,.047,.34);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.044,0);
+scene.add(new THREE.HemisphereLight('#ffffff','#b9b2a8',2.2));
+const sun=new THREE.DirectionalLight('#ffffff',1.6);sun.position.set(.4,1,1.2);scene.add(sun);
+const model=await loadFishModel();
+const body=new SoftBody(buildMeshCage(model,.0075));
+const fish=new Fish(body,model.map);scene.add(fish.group);
+const input=id=>document.querySelector('#'+id);
+// Overlay mode for matching against the reference: ?overlay=.5&rw=<css px width>&rx=<left>&ry=<top>
+// and a camera placed by ?yaw=&pitch=&dist=&ty=&fov= (degrees, metres).
+const number=(name,fallback)=>query.has(name)?Number(query.get(name)):fallback;
+const yaw=number('yaw',0)*Math.PI/180,pitch=number('pitch',0)*Math.PI/180,dist=number('dist',.34),ty=number('ty',.044);
+camera.fov=number('fov',20);controls.target.set(0,ty,0);
+camera.position.set(Math.sin(yaw)*Math.cos(pitch)*dist,ty+Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);
+if(query.has('overlay')){
+  const ref=document.querySelector('img');
+  Object.assign(ref.style,{right:'auto',bottom:'auto',borderRadius:'0',boxShadow:'none',pointerEvents:'none',opacity:query.get('overlay'),
+    width:number('rw',600)+'px',left:number('rx',0)+'px',top:number('ry',0)+'px'});
+  document.querySelector('nav').style.display=query.has('nav')?'':'none';
+}
+if(query.has('noref'))document.querySelector('img').style.display='none';
+for(const id of ['blink','laugh','sob'])if(query.has(id))input(id).value=query.get(id);
+function resize(){const w=innerWidth,h=innerHeight;renderer.setDrawingBufferSize(w,h,Math.min(devicePixelRatio,2));camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+await renderer.init();
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  fish.pose({blink:+input('blink').value,laugh:+input('laugh').value,sob:+input('sob').value,time:input('live').checked?clock.getElapsedTime():0});
+  controls.update();renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>

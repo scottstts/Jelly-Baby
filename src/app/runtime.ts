@@ -28,6 +28,7 @@ import { WorldTravel } from '../worlds/travel.ts';
 import { SOCCER_RUN_CADENCE_SCALE, SOCCER_RUN_SPEED_SCALE } from '../worlds/soccer/layout.ts';
 import { LocalReflectionProbe } from '../graphics/scene/local-reflections.ts';
 import { startupPlatformProfile } from './platform-profile.ts';
+import { CharacterSwitch } from './character-switch.ts';
 
 export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   const profile=startupPlatformProfile();
@@ -88,7 +89,11 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   };
   const physicsClock=new FixedStepper(PHYS.step);
   let lastTime=0,disposed=false;
-  const reset=()=>{if(worlds.loading)return;sound.stopFacilities();worlds.reset();input.teleport();rig.yaw=worlds.arrivalYaw;baby.resetFace();physicsClock.reset();};
+  const reset=()=>{
+    if(worlds.loading||characters.switching)return;
+    if(characters.fish){characters.fish.reset();physicsClock.reset();return;}
+    sound.stopFacilities();worlds.reset();input.teleport();rig.yaw=worlds.arrivalYaw;baby.resetFace();physicsClock.reset();
+  };
   const input=new Input(camera,renderer.domElement,body,baby.mesh,rig,sound);
   input.bodyControlled=()=>worlds.loading||worlds.menu.opened||!!worlds.facilities.active;
   input.menuOpen=()=>worlds.menu.opened;
@@ -115,9 +120,9 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
     baby.update();optics.update(renderer,body,true);transport.follow();await transport.update();
     localReflections.captureNow(renderer,body.center);
   };
-  const lightingMode=new LightingMode(renderer,scene,camera,environment,nightEnvironment,async(light,signal)=>{
-    optics.setLightDirection(light.incoming);
-    facilityShadows.setLighting(light.incoming,light.windowFraction);caustics.setLighting(light);table.setLighting(light);
+  let light=environment;
+  // Everything derived from the light that only the jelly baby and its worlds use.
+  const refreshJellyLighting=async(signal?:AbortSignal)=>{
     localReflections.setEnvironment(light.reflectionTexture);baby.setReflectionMap(localReflections.texture,light.intensity);
     // Refresh every visible derivative while the animation loop holds the last
     // coherent frame. Worker and GPU work overlap where their dependencies allow.
@@ -127,8 +132,56 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
     optics.update(renderer,body,true);
     const soccerReady=worlds.soccer?.prepareLighting(renderer,worlds.inSoccer)??Promise.resolve();
     await Promise.all([transportReady,soccerReady]);
-    if(signal.aborted)return;
+    if(signal?.aborted)return;
     transport.follow();localReflections.captureNow(renderer,body.center);
+  };
+  const present=(center:THREE.Vector3)=>{table.mesh.position.x=center.x;table.mesh.position.z=center.z;composite.render();};
+  const worldRoots=[worlds.home,worlds.toys,worlds.soccerWorld],worldFacilities=[facilities,worlds.toyFacilities,worlds.soccerFacilities];
+  let paused:{roots:boolean[];facilities:boolean[];input:Pick<Input,'bodyControlled'|'menuOpen'|'soccerOnField'|'soccerCameraObstacles'|'facilityCameraDistance'|'vehicleInput'|'ridingVehicle'|'vehicleHeading'>}|undefined;
+  const characters=new CharacterSwitch({
+    fish:{renderer,scene,camera,input,sound,clock:physicsClock,optics,present,fail},
+    stage,
+    busy:()=>worlds.loading||worlds.menu.opened||lightingMode.switching,
+    pauseJelly:()=>{
+      input.clear();sound.stopFacilities();
+      const {bodyControlled,menuOpen,soccerOnField,soccerCameraObstacles,facilityCameraDistance,vehicleInput,ridingVehicle,vehicleHeading}=input;
+      paused={roots:worldRoots.map(root=>root.visible),facilities:worldFacilities.map(manager=>manager.enabled),
+        input:{bodyControlled,menuOpen,soccerOnField,soccerCameraObstacles,facilityCameraDistance,vehicleInput,ridingVehicle,vehicleHeading}};
+      // The paused world must not steer, block or reframe the other character.
+      input.bodyControlled=()=>characters.switching;input.menuOpen=input.soccerOnField=input.ridingVehicle=()=>false;
+      input.soccerCameraObstacles=()=>[];input.facilityCameraDistance=input.vehicleHeading=()=>undefined;input.vehicleInput=undefined;
+      for(const root of worldRoots)root.visible=false;
+      for(const manager of worldFacilities){manager.enabled=false;manager.update();}
+      baby.group.visible=false;
+      // An opaque body refracts nothing: no caustics, and no jelly shadow left on the floor.
+      caustics.enabledNode.value=0;worlds.soccer?.updateOptics(renderer,false);
+      const shadowSyncRevision=facilityShadows.update(renderer);
+      facilityShadows.surfaces.update(renderer,shadowSyncRevision);
+    },
+    resumeJelly:async()=>{
+      if(!paused)return;
+      worldRoots.forEach((root,i)=>{root.visible=paused!.roots[i];});
+      worldFacilities.forEach((manager,i)=>{manager.enabled=paused!.facilities[i];});
+      Object.assign(input,paused.input);paused=undefined;
+      baby.group.visible=true;caustics.enabledNode.value=1;
+      input.setCharacter(body,baby.mesh,rig);
+      // The light may have changed while the jelly was away, and the fish borrowed its floor shadow.
+      await refreshJellyLighting();
+      physicsClock.reset();
+    },
+    commit:async warm=>{
+      // Hidden roots (paused worlds, the other character) stay out of the compile.
+      if(warm)await warmMainScenePipelines(renderer,scene,camera,{preserveVisibility:new Set(scene.children.filter(child=>!child.visible))});
+      physicsClock.reset();composite.render();
+      await (renderer.backend as unknown as {device:GPUDevice}).device.queue.onSubmittedWorkDone();
+    },
+  });
+  const lightingMode=new LightingMode(renderer,scene,camera,environment,nightEnvironment,async(next,signal)=>{
+    light=next;
+    optics.setLightDirection(light.incoming);
+    facilityShadows.setLighting(light.incoming,light.windowFraction);caustics.setLighting(light);table.setLighting(light);
+    if(characters.fish){await characters.fish.refreshLighting(light.incoming);return;}
+    await refreshJellyLighting(signal);
   },()=>composite.render(),fail);
   const resize=()=>resizeView(renderer,camera,input.controls,profile.maxDpr);
   let resizeFrame=0;
@@ -170,7 +223,8 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
     try {
       const dt=Math.min(.05,Math.max(0,(time-lastTime)/1000));lastTime=time;
       if(document.hidden){physicsClock.reset();return;}
-      if(lightingMode.switching){physicsClock.reset();return;}
+      if(lightingMode.switching||characters.switching){physicsClock.reset();return;}
+      if(characters.fish){if(!worlds.loading)characters.fish.frame(dt);return;}
       if(worlds.loading||worlds.menu.opened){physicsClock.reset();return;}
       const steps=physicsClock.advance(dt,()=>{
         if(worlds.loading)return;
@@ -200,19 +254,18 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
       sound.listen(camera,body.center);
       transport.follow();
       optics.update(renderer,body);
-      table.mesh.position.x=body.center.x;table.mesh.position.z=body.center.z;
       localReflections.update(renderer,body.center);
       void transport.update().catch(fail);
-      composite.render();
+      present(body.center);
     }catch(error){fail(error);}
   };
   await renderer.setAnimationLoop(frame);
   const dispose=()=>{
     if(disposed)return;disposed=true;
-    lightingMode.dispose();void renderer.setAnimationLoop(null);input.dispose();sound.dispose();transport.dispose();resizeObserver.disconnect();cancelAnimationFrame(resizeFrame);
+    lightingMode.dispose();characters.dispose();void renderer.setAnimationLoop(null);input.dispose();sound.dispose();transport.dispose();resizeObserver.disconnect();cancelAnimationFrame(resizeFrame);
     worlds.dispose();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();composite.dispose();localReflections.dispose();baby.dispose();table.dispose();environment.dispose();optics.dispose();renderer.dispose();
   };
   window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
   if(import.meta.hot)import.meta.hot.dispose(dispose);
-  return {stop:()=>{disposed=true;worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
+  return {stop:()=>{disposed=true;characters.dispose();worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
 }

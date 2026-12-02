@@ -27,7 +27,11 @@ does not trigger the post-release chuckle; see
 
 - the full-screen WebGPU viewport;
 - the masthead and “a small, soft world” label;
-- sound, reset, flavor, and day/night buttons;
+- a thin progress bar on the loading card: boot stages have a known order and
+  fill it; world travel and the first character switch report one stage of
+  unknown length and sweep instead ([`loading-bar.ts`](../src/app/loading-bar.ts));
+- sound, reset, flavor, character, and day/night buttons (the flavor picker is
+  hidden while the [big fat fish](big-fat-fish.md) is out);
 - desktop keyboard/mouse hints;
 - the specimen caption;
 - a touch joystick and hop button; and

@@ -50,20 +50,21 @@ export class Input {
   private grabs=new Map<number,PointerGrab>();
   private raycaster=new THREE.Raycaster();
   private grabBVH:SurfaceBVH;
+  private readonly grabBVHs=new Map<SoftBody,SurfaceBVH>();
   private pointer=new THREE.Vector2();
   private temp=new THREE.Vector3();
   private follow=new THREE.Vector3();
   private abort=new AbortController();
   private canvas:HTMLCanvasElement;
   readonly camera:THREE.PerspectiveCamera;
-  readonly body:SoftBody;
-  readonly mesh:THREE.Mesh;
-  readonly rig:Locomotion;
+  body:SoftBody;
+  mesh:THREE.Mesh;
+  rig:Locomotion;
   readonly sound:JellySound;
   constructor(camera:THREE.PerspectiveCamera,canvas:HTMLCanvasElement,
     body:SoftBody,mesh:THREE.Mesh,rig:Locomotion,sound:JellySound) {
     this.camera=camera;this.body=body;this.mesh=mesh;this.rig=rig;this.sound=sound;
-    this.canvas=canvas;this.grabBVH=new SurfaceBVH(body.surface);
+    this.canvas=canvas;this.grabBVH=new SurfaceBVH(body.surface);this.grabBVHs.set(body,this.grabBVH);
     this.controls=new OrbitControls(camera,canvas);
     this.chase=new TricycleCamera(this.controls);
     this.soccerCamera=new SoccerCameraPitch(this.controls);
@@ -103,7 +104,7 @@ export class Input {
         e.preventDefault();void sound.unlock().catch(()=>{});button.setPointerCapture(e.pointerId);
         const code=button.dataset.control!;
         this.touchKeys.set(e.pointerId,code);button.classList.add('held');
-        if(code==='Space'&&!this.bodyControlled())rig.jump();
+        if(code==='Space'&&!this.bodyControlled())this.rig.jump();
       },{signal});
       const release=(e:PointerEvent)=>{
         this.touchKeys.delete(e.pointerId);button.classList.remove('held');
@@ -312,6 +313,16 @@ export class Input {
     this.soccerCamera.update(this.camera,dt,this.soccerCameraObstacles());
   }
   recenter() {this.clear();this.rig.reset();}
+  /** Hand keyboard, touch, grabbing and the follow camera to another soft body. */
+  setCharacter(body:SoftBody,mesh:THREE.Mesh,rig:Locomotion) {
+    this.clear();this.body=body;this.mesh=mesh;this.rig=rig;
+    let bvh=this.grabBVHs.get(body);
+    if(!bvh){bvh=new SurfaceBVH(body.surface);this.grabBVHs.set(body,bvh);}
+    this.grabBVH=bvh;
+    // Carry the current orbit offset over instead of resetting the view or the rig.
+    this.temp.copy(body.center).sub(this.controls.target);
+    this.camera.position.add(this.temp);this.controls.target.copy(body.center);this.follow.copy(body.center);this.controls.update();
+  }
   teleport() {
     this.recenter();this.temp.copy(this.body.center).sub(this.controls.target);
     this.camera.position.add(this.temp);this.controls.target.copy(this.body.center);this.follow.copy(this.body.center);this.controls.update();

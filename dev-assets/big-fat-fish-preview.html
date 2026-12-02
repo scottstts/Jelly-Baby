@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Big Fat Fish · animation sign-off</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#e8d9c3;font:12px ui-sans-serif,-apple-system,sans-serif;color:#394028}
+  canvas{display:block;width:100%;height:100%}
+  nav{position:fixed;top:20px;left:20px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button{font:inherit;color:inherit;padding:9px 16px;border:1px solid #ffffffa8;border-radius:20px;background:#f7f3e7d9;cursor:pointer}
+  button[aria-pressed=true]{background:#394028;color:#f7f3e7}
+  label{display:flex;gap:6px;align-items:center;padding:0 8px}
+  p{position:fixed;bottom:16px;left:20px;margin:0;opacity:.7;max-width:70ch;line-height:1.5}
+</style>
+</head>
+<body>
+<nav>
+  <button data-clip="">rest</button><button data-clip="walk">walk</button><button data-clip="jump">jump</button>
+  <label>speed <input id="speed" type="range" min="0.1" max="2" step="0.05" value="1"><span id="speedValue">1.00×</span></label>
+  <label><input id="travel" type="checkbox"> walk travels</label>
+</nav>
+<p>Drag to orbit, scroll to zoom. This is the raw skeletal clip. In game the same poses become muscle targets for the soft-body cage, so the motion will be a little softer and springier than here.</p>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const renderer=new THREE.WebGPURenderer({antialias:true});
+renderer.toneMapping=THREE.NeutralToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#e8d9c3');
+const camera=new THREE.PerspectiveCamera(32,1,.05,50);camera.position.set(1.3,1.0,2.6);
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.5,0);controls.enableDamping=true;
+scene.add(new THREE.HemisphereLight('#fff8ec','#8c7b66',1.5));
+const sun=new THREE.DirectionalLight('#fff4e0',2.6);sun.position.set(1.5,3,2.5);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-1.5,right:1.5,top:1.8,bottom:-.5,near:.5,far:8});sun.shadow.bias=-.0004;scene.add(sun);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(4,64).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:'#d9c7ab',roughness:.9}));
+floor.receiveShadow=true;scene.add(floor);
+const grid=new THREE.GridHelper(8,32,'#b9a688','#cbb99b');grid.position.y=.001;scene.add(grid);
+
+const gltf=await new GLTFLoader().loadAsync(new URL('../src/assets/model/big-fat-fish.glb',import.meta.url).href);
+const model=gltf.scene;scene.add(model);
+model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;o.material.side=THREE.FrontSide;}});
+const mixer=new THREE.AnimationMixer(model);
+const actions=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+let current='';
+const buttons=[...document.querySelectorAll('[data-clip]')];
+function play(name){
+  for(const action of Object.values(actions))action.fadeOut(.15);
+  if(name){const action=actions[name];action.reset().fadeIn(.15).play();}
+  if(!name||name!==current)model.position.z=0;
+  current=name;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.clip===name)));
+}
+buttons.forEach(b=>b.addEventListener('click',()=>play(b.dataset.clip)));
+const speed=document.querySelector('#speed'),travel=document.querySelector('#travel');
+speed.addEventListener('input',()=>{mixer.timeScale=Number(speed.value);document.querySelector('#speedValue').textContent=`${Number(speed.value).toFixed(2)}×`;});
+play('walk');
+function resize(){const w=innerWidth,h=innerHeight;renderer.setDrawingBufferSize(w,h,Math.min(devicePixelRatio,1.7,Math.sqrt(4e6/(w*h))));camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+const clock=new THREE.Clock();
+await renderer.init();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(.05,clock.getDelta());mixer.update(dt);
+  // The model faces +Z after export; two steps per cycle at this stride.
+  if(current==='walk'&&travel.checked){model.position.z+=dt*mixer.timeScale*.26;if(model.position.z>1.6)model.position.z=-1.6;}
+  controls.update();renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>

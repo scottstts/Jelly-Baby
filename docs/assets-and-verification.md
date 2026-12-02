@@ -38,6 +38,7 @@ it does not replace visual WebGPU inspection.
 | `src/assets/grass_texture/grass_roughness.jpg` | Soccer pitch roughness variation. | Authored runtime asset. |
 | `src/assets/grass_texture/grass_displacement.jpg` | Soccer pitch height detail, applied as a fine material bump. | Authored runtime asset. |
 | `src/assets/model/jelly-baby.bin` | Packed generated model, cage, contact, optical, and mapping arrays. | Generated; consumed by runtime. |
+| `src/assets/model/big-fat-fish.glb` | The second character: mesh, texture, rig, `walk`/`jump` clips and face mask. Lazy-loaded on first switch; its cage is built at load. | Authored runtime asset. |
 | `src/assets/model/jelly-baby.json` | Packed-array layout, source hash, scale, and physical volume. | Generated; checked by tests. |
 | `assets/screenshot.jpeg` | README hero image. | Authored presentation asset. |
 | `public/favicon.svg` | Browser favicon. | Authored presentation asset. |
@@ -143,6 +144,7 @@ one regression is needed.
 | `npm run test:multitouch` | Verify simultaneous grips and cleanup paths. |
 | `npm run test:orientation` | Compile and compare indexed repair with full-scan native repair; requires a WASM-capable clang. |
 | `npm run test:deformation` | Verify sustained frame-cadenced multi-drag, bounded recovery, volume, release/sleep and post-solver contacts. |
+| `node --experimental-strip-types scripts/verify-fish.mjs` | Build the big fat fish cage from the GLB and verify connectivity, embedding, leg weights, solver budget, standing sag, walking and hopping. |
 | `npm run test:performance` | Verify bounded stepping and optimized data paths. |
 | `npm run benchmark` | Intended to print CPU timings for walking and severe stretching; currently stale. |
 

@@ -56,6 +56,11 @@ kbd{font:9px/1 ui-sans-serif,sans-serif;display:inline-grid;place-items:center;w
 .jelly-mark{width:29px;height:34px;border-radius:48% 48% 35% 35%;background:radial-gradient(ellipse at 30% 20%,#e6f4b5 0,#a6c966 50%,#7d9b42 100%);box-shadow:inset -3px -3px 8px #57752f20,0 9px 15px #68823c14;margin:0 auto 25px;animation:breathe 1.6s ease-in-out infinite;transform-origin:center bottom}
 h2{font:italic 39px Georgia,serif;letter-spacing:-1.6px;font-weight:400;margin:0 0 14px}
 #load-message{font-size:11px;color:#6d725f;letter-spacing:.03em}
+#load-bar{position:relative;width:168px;height:3px;margin:20px auto 0;border-radius:3px;background:#5266321f;overflow:hidden}
+#load-bar[hidden]{display:none}
+#load-bar span{position:absolute;inset:0 auto 0 0;width:0;border-radius:3px;background:#7d9b42;transition:width .45s ease}
+#load-bar.indeterminate span{width:38%;transition:none;animation:load-sweep 1.25s ease-in-out infinite}
+@keyframes load-sweep{0%{transform:translateX(-105%)}100%{transform:translateX(270%)}}
 #fatal{font:10px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;text-align:left;background:#fff5;border-radius:10px;padding:17px;margin:24px 0;color:#715445}
 #retry{background:#526632;color:#f8f7ec;border:0;padding:11px 23px;border-radius:30px;font-size:11px}
 .failed .jelly-mark{animation:none;background:#b7ac91}
@@ -64,12 +69,15 @@ h2{font:italic 39px Georgia,serif;letter-spacing:-1.6px;font-weight:400;margin:0
 @media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.flavor-menu{top:calc(100% + 6px);max-width:calc(100vw - 24px);padding:4px;border-radius:12px}.flavor-option{min-height:32px;padding:5px 6px;font-size:9px;gap:6px}.flavor-option-swatch{width:11px;height:11px}}
 @media(max-width:220px){.flavor-menu{grid-template-columns:minmax(0,1fr);width:min(170px,calc(100vw - 24px))}.flavor-option{min-width:0}.flavor-option>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}}
 @media(max-height:480px) and (pointer:coarse){.masthead{top:16px}h1{font-size:29px;margin-top:7px}.eyebrow{display:none}.touch-controls{bottom:15px}.joystick{width:92px;height:92px}.joystick-track{inset:11px}.joystick-knob{width:40px;height:40px}.jump{width:65px;height:65px}}
-@media(prefers-reduced-motion:reduce){.jelly-mark{animation:none}#loading,.icon-button{transition:none}}
+@media(prefers-reduced-motion:reduce){#load-bar span{transition:none}#load-bar.indeterminate span{animation:none;width:100%;opacity:.45}.jelly-mark{animation:none}#loading,.icon-button{transition:none}}
 
 /* Night-only overrides leave the established day palette intact. */
 #lighting-mode .night-icon,.night-mode #lighting-mode .day-icon{display:none}
 .night-mode #lighting-mode .night-icon{display:block}
-#lighting-mode:disabled{cursor:progress;opacity:.65}
+#lighting-mode:disabled,#character:disabled{cursor:progress;opacity:.65}
+/* The fish has one look: no flavours while she is out. The button shows who you switch to. */
+#character .jelly-icon,.fish-character #character .fish-icon,.fish-character #flavor-picker{display:none}
+.fish-character #character .jelly-icon{display:block}
 :root.night-mode{color:#e0e4ee;background:#171c2a;color-scheme:dark}
 .night-mode .icon-button,.night-mode .flavor-menu,.night-mode .facility-hint,.night-mode .facility-button,.night-mode .touch-controls button{background:#222b40b8;border-color:#a8b8d24d}
 .night-mode .icon-button:hover,.night-mode .flavor-option:hover,.night-mode .flavor-option[aria-pressed="true"]{background:#53607980}
