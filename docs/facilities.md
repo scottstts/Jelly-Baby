@@ -379,3 +379,8 @@ so post-crash recovery can use ordinary locomotion while retaining the facial
 expression. `showPrompt=false` hides the action during an ejection. See
 [Portal worlds](portal-worlds.md) and
 [Toy road and tricycle](toy-road-and-tricycle.md).
+
+The big fat fish has her own manager on her own body, for her rice table
+(`src/worlds/fish/`). It is enabled only while she plays, and the jelly's
+managers are disabled meanwhile, so the two characters never share a prompt or
+a collision world. See [Big fat fish](big-fat-fish.md).

@@ -31,7 +31,7 @@ portal-linked play worlds, and a deliberately measured optical treatment.
   and sleepy facial performance.
 - [Big fat fish](big-fat-fish.md) — the second, opaque character: pause-based
   switching, load-time mesh cage, clip-driven force rig, shared floor shadow,
-  and the painted face.
+  the painted face and eating expression, her rice table, and her default view.
 - [Input, audio, and UI](input-audio-ui.md) — desktop and touch controls,
   picking, camera behavior, flavor selection, facial animation, sound, and
   responsive presentation.

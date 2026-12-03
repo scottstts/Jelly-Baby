@@ -3,8 +3,9 @@
 The character button in the top-right group swaps the jelly baby for an opaque
 character built from one authored GLB. She uses the same soft-body solver, force
 rig, grabbing, input, camera, floor and sound as the jelly baby. She does not
-use worlds, facilities, portals, flavors, caustics or the optical proxy: while
-she is out, the table is bare.
+use the jelly's worlds, facilities, portals, flavors, caustics or optical proxy.
+Her play area is the bare table plus her own props (the rice table, below),
+under a `fish-room` root shown only while she plays.
 
 ## Switching is a pause, not a teardown
 
@@ -87,8 +88,67 @@ rasterises her silhouette into that same field from a worker, reusing
 `OpticalShadowField`, rather than adding a second shadow path or recompiling
 floor materials. Only one character owns the field at a time: whoever takes it
 must clear and re-trace it (`OpaqueShadow.refresh`, or the jelly's
-`transport.refreshLighting`). She casts no shadow onto facility surfaces, which
-is fine only because no facility is visible with her.
+`transport.refreshLighting`).
+
+Her props use the shared `FacilityShadows` (floor projection and raised-surface
+depth maps), and her mesh is registered with `surfaces.addBaby`, so she and the
+rice table shade each other exactly as the jelly and its facilities do. Hidden
+roots drop out of the fitted shadow bounds, so the jelly's worlds and her room
+never share a frame. `FishSession` updates both shadow systems every frame,
+because the jelly's loop (which normally does it) is paused while she plays.
+
+## Her room and the rice table
+
+`src/worlds/fish/` owns her play area: `layout.ts` and
+`facilities/rice-table/` (facility + graphics, the usual feature-folder shape).
+`FishSession` owns a separate `Facilities` manager for it. `pauseJelly` disables
+every jelly manager, so hers is enabled in `enter()` and disabled (prompt
+hidden) in `exit()`; anything else she gets should be added to that manager and
+the `fish-room` root, not to runtime.
+
+- The table is a low joiner's table in the shared swing timber, half her height
+  (4 cm), at her right (screen-left) so the default camera, which is turned
+  toward her left, keeps it in frame. Four porcelain bowls (cobalt band,
+  unglazed foot) of heaped toy-scale rice in a row. Bowls are hidden, not
+  rebuilt, as she eats.
+- The rice is real grains: ~1,000 small ellipsoids per heap at ~1.6× real
+  scale, lying along the dome at random headings and tilts. They are baked
+  into one static geometry shared by all four bowls and lie over a
+  slightly lower filler dome.
+  - Grains are spread evenly by true surface area (golden-angle spiral over a
+    cumulative-area table). Spreading them by projected area starved the steep
+    sides and left bare patches.
+  - About 2× overlap is needed for full cover with random headings.
+  - The filler is coloured as shadowed cooked rice, not grey, so any gap still
+    reads as rice.
+- Collision is a tabletop slab and four leg boxes through `FacilityCollision`
+  on her body.
+- The prompt is settled once per frame in `update()`:
+  - It appears within 9 cm of the tabletop footprint (her spawn point already
+    qualifies) and holds until 11 cm.
+  - A 0.35 s grace covers her contact flag, which drops between walking steps.
+    Gating on `grounded` directly made the prompt flicker while she walked.
+- `Press E to Eat Rice` hides one bowl and starts a 2.6 s mouthful; another
+  press restarts it.
+- When a mouthful finishes (not when a grab interrupts it), `onFinished` pops
+  a heart (`fish/heart.ts`).
+- When the last bowl's mouthful ends, all four are served again. Reset serves
+  all four.
+- The heart is one reused, camera-facing puffy extruded mesh. It pops in with
+  an overshoot just above her highest surface point, drifts up with a sway
+  while following her, and shrinks away over 1.8 s.
+  - Its red is deep, with only a faint glow. Strong emission plus bloom and
+    tone mapping washed it out to salmon.
+  - It sits hidden in her room, so the first-visit warm-up compiles it.
+
+## Default view
+
+Entering and resetting put her camera at the grazing polar limit, nearly
+face-on and turned 0.17 rad toward her left, 22.2 cm away (20 cm in the
+renderer's narrow layout, under 700 px). `Input.frameCharacter` iterates the
+placement because the grazing limit depends on the camera's own height. On a
+tall phone screen the limit sits higher, since more of the frame must stay on
+the floor.
 
 ## Painted face
 
@@ -158,6 +218,51 @@ deforms with the soft body and costs a few uniform writes per frame.
   slanted brows over each eye, stronger blush and a pout. The open mouth
   collapses before the pout appears. The angry reference's anger marks (💢) are
   off the face shell and were left out.
+- Eating (`eat` and `chew` in `FaceExpression`) follows
+  `refs/big-fat-fish-eating-ref.png`, levelled (its head is rolled 6.9°). Eye
+  interiors were measured about each iris (.62 across, .695 up, because the
+  sticker's iris is rounder); everything else was measured in the face frame,
+  where inter-iris width and iris line to chin agree at .668. Findings:
+  - The upper lid and lash are the resting ones. Puffed cheeks push the lower
+    lid up to the iris equator, so only the upper half of the eye shows. In the
+    face frame the sticker's eye is 10% wider, so the eating eye is stretched
+    across about its iris.
+  - Inside the eye: the lit bowl rises into the visible half (bright, palest at
+    the lid), a wide dark pupil holds a white teardrop, and one round highlight
+    sits above it.
+  - The ω mouth is exactly two circular arcs, and the cheek bracket a third
+    (fits within 0.4 px). Drawing them as arcs instead of a polyline removed a
+    jagged, heavy look. The ω's middle peak is put on the centreline (+10.4 px),
+    because the sticker's head is turned slightly toward screen-left.
+  - Three rice grains are asymmetric (built on `p.x`, not mirrored). The
+    eating blush is higher and peachier, with five thin "/" hatch strokes on
+    both cheeks, in screen space.
+  - The 💢 marks and the jaw motion lines are off the face shell and are left
+    out, as on the angry face.
+  - For overlay checks, align the eyes and the mouth separately: no single
+    alignment fits both on the sticker.
+- Eating is sequenced like the angry face: the lids shut, the eyes swap, the
+  open mouth collapses before the ω appears, and blinks are suppressed. It ends
+  a sulk and holds off the laugh. A grab cancels it (the table ends the
+  mouthful). The jaw works at 3.1 chews/s only once the face is fully in, and
+  each mouthful starts from rest.
+- Eating animation deforms only the rendered mesh, never the playable cage:
+  it is animation, and the 7.5 mm cage can't resolve a 2.5 cm face anyway (a
+  cage-driven cheek moved the skin about 0.3 mm). `face.ts` returns a
+  `positionOffset`, added to the tail sway's `positionNode`. Study the
+  reference before shaping it: the sticker doesn't push the cheeks forward, it
+  widens the lower face. At mouth height its face is ~7% wider against the eye
+  spacing than the resting reference, the cheek outline bulges sideways past
+  the jaw, and the bottom contour turns broad and flat (a mochi shape). So the
+  face skin moves sideways only, along her current left-right axis, which
+  `Fish` measures each frame from two cheek vertices on the deformed surface.
+  The movement grows from nothing on the centreline to full at the outline,
+  from the bottom of the face up to under the eyes. The food side is slightly
+  fuller, and the cheeks pulse with each chew. Rejected: displacement along
+  the normal (it reads as a forward lump, a smudge, or a dish when it is zero
+  in the middle), a derivative-bump shading normal (dark rims), and a lowered
+  jaw or head dip (a fat chin). Picking and
+  the floor shadow keep the solver's surface, and a resting body stays asleep.
 - `GrabRoughness` (`src/app/grab-roughness.ts`) classifies a grab from its peak
   pull (target lead over the grabbed point) and peak travel, sampled per physics
   step. Because the target servo is speed-limited, pull stays under ~8 mm even on
@@ -194,3 +299,8 @@ plays the raw skeletal clips; `dev-assets/big-fat-fish-face.html` is the
 close-up expression lab with the reference overlay (`roll=4.2` levels the
 reference for eye checks, `roll=0` for the mouth; `tx`/`ty` pan the camera,
 `ref=` swaps the overlaid reference, `?tail` shows the tail's sway weight).
+`eat`/`chew` hold the eating face; `rn`, `rox` and `roy` give another
+reference's natural width and roll origin. The eating reference aligned on the
+mouth at a 1024×768 viewport is
+`?eat=1&overlay=.5&ref=../refs/big-fat-fish-eating-ref.png&rn=1483&rw=1564.3&rx=-297.3&ry=-309.7&roll=6.905&rox=785.75&roy=655.5&dist=.42&ty=.046&fov=6`.
+Halve `fov` and use `rw=3128.6&rx=-1106.6&ry=-1003.4` for a 2× close-up.

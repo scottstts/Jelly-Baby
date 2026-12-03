@@ -6,6 +6,22 @@ import { FaceExpression } from '../face-expression.ts';
 import { createFishFace, type FaceState } from './face.ts';
 import { TailSway } from './tail.ts';
 
+/**
+ * The outermost head-skin vertices at cheek height on each side, [her left (+X), her right],
+ * found once from the rest pose (model units).
+ */
+function cheekAnchors(geometry:THREE.BufferGeometry):[number,number] {
+  const rest=geometry.getAttribute('restPosition'),mask=geometry.getAttribute('faceMask');
+  let left=-1,right=-1;
+  for(let i=0;i<rest.count;i++) {
+    if(mask.getX(i)<.5||rest.getZ(i)<.1||Math.abs(rest.getY(i)-.49)>.03)continue;
+    if(left<0||rest.getX(i)>rest.getX(left))left=i;
+    if(right<0||rest.getX(i)<rest.getX(right))right=i;
+  }
+  if(left<0||right<0||left===right)throw new Error('The big fat fish face has no cheek anchors');
+  return [left,right];
+}
+
 /** Opaque soft-vinyl rendering of the big fat fish over the shared soft-body surface. */
 export class Fish {
   readonly mesh:THREE.Mesh;
@@ -16,6 +32,8 @@ export class Fish {
   private readonly map:THREE.Texture;
   private readonly body:SoftBody;
   private readonly tail:TailSway;
+  /** The outermost face-skin vertices at cheek height, right then left: her left-right axis. */
+  private readonly cheeks:[number,number];
   constructor(body:SoftBody,map:THREE.Texture,tailPivot:number) {
     this.body=body;this.map=map;
     map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
@@ -32,7 +50,8 @@ export class Fish {
     material.roughnessNode=mix(float(.5),float(.12),this.face.glossNode);
     material.clearcoatNode=mix(float(.22),float(1),this.face.glossNode);
     this.tail=new TailSway(tailPivot);
-    material.positionNode=this.tail.positionNode;
+    material.positionNode=this.tail.positionNode.add(this.face.positionOffset);
+    this.cheeks=cheekAnchors(body.surface.geometry);
     this.material=material;
     this.mesh=new THREE.Mesh(body.surface.geometry,material);
     this.mesh.frustumCulled=false;this.group.add(this.mesh);
@@ -41,12 +60,18 @@ export class Fish {
   /**
    * @param delighted holds the laughing face, e.g. for the airborne part of a hop.
    * @param rough the current grab is rough: releasing it sulks instead of laughing.
+   * @param eating a mouthful is being chewed.
    */
-  update(dt:number,delighted:boolean,rough:boolean) {
+  update(dt:number,delighted:boolean,rough:boolean,eating=false) {
     const held=this.body.grabs.length>0;
-    this.expression.update(dt,held,delighted,false,false,rough);
+    this.expression.update(dt,held,delighted,false,false,rough,eating);
     this.face.set(this.expression);
-    this.tail.update(dt,this.body.surface.positions,!held&&!delighted&&this.body.grounded);
+    const positions=this.body.surface.positions;
+    this.tail.update(dt,positions,!held&&!delighted&&this.body.grounded);
+    // The eating cheeks widen along her current left-right axis, measured on the deformed surface.
+    const left=this.cheeks[0]*3,right=this.cheeks[1]*3;
+    const axis=this.face.lateral.value.set(positions[left]-positions[right],positions[left+1]-positions[right+1],positions[left+2]-positions[right+2]);
+    if(axis.lengthSq()>1e-12)axis.normalize();
   }
   /** Hold an explicit expression (authoring tools); gameplay drives the face through update(). */
   pose(state:FaceState) {this.face.set(state);}

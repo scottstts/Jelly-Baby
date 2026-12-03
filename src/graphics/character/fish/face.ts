@@ -1,3 +1,4 @@
+import { Vector3 } from 'three/webgpu';
 import { attribute, color, float, mix, smoothstep, uniform, vec2 } from 'three/tsl';
 import type Node from 'three/src/nodes/core/Node.js';
 
@@ -40,6 +41,57 @@ const BROW=[119.456,-5.262,-13.316,-1.765];
  * the usual wing.
  */
 const ANGRY_LID=[24.058,16.468,-14.485];
+/*
+ * The eating face, measured on refs/big-fat-fish-eating-ref.png levelled (its head is rolled
+ * 6.9°). Eye-interior features were measured about each iris (.62 across, .695 up: the
+ * sticker's iris is rounder than ours); everything else in the face frame, where inter-iris
+ * width and iris line to chin agree at .668.
+ */
+/**
+ * In the face frame the sticker's eye is ~10% wider than ours (iris 73.5 vs 67 px, corners
+ * likewise) at the same height, so the eating eye is stretched across about its iris.
+ */
+const EAT_EYE_WIDTH=1.1;
+/**
+ * Puffed cheeks push the lower lid up to the iris equator, so only the upper half of the eye
+ * shows. The upper lid and lash stay the resting ones (they measure the same).
+ */
+const EAT_LID=[1.25,0,-9.5];
+/** The lit bowl fills the lower third of the visible half as a wide arc, palest at the lid. */
+const EAT_BOWL={x:1,y:-43.3,r:59.3};
+/** A wide dark pupil holding a white teardrop, under one round highlight and a small dot. */
+const EAT_PUPIL={x:0,y:18.5,rx:13,ry:8};
+/** The pale band along the lid at the bottom of the bowl. */
+const EAT_POOL={x:-.6,y:4.8,rx:17,ry:3.6};
+/**
+ * The ω mouth is exactly two circular arcs (fit within .15 px) and the bracket of the food-
+ * filled cheek a third: centre, radius and end points as [x, y above the chin] in face-frame
+ * px. Shifted +10.4 px so the ω's middle peak sits on the centreline (the sticker's head is
+ * turned slightly toward screen-left).
+ */
+const OMEGA_LEFT={c:[-11.44,80.48],r:14.98,a:[-25.3,74.8],b:[0,70.8]};
+const OMEGA_RIGHT={c:[13.23,84.65],r:19.15,a:[0,70.8],b:[28.8,73.5]};
+const CHEEK={c:[54.12,70.68],r:25.33,a:[34.1,86.2],b:[33.4,56.1]};
+/** Ink half-width of the ω and bracket; the free ends taper to a point. */
+const MOUTH_LINE=.85;
+/** Rice grains stuck beside the mouth: [x, y above the chin, radius]. */
+const GRAINS=[[-42.3,56.7,5],[45.2,58.2,5],[50.8,48.8,2.1]];
+/** The eating blush sits higher, hatched with five thin "/" strokes on each cheek. */
+const EAT_BLUSH={x:px(108),y:CHIN+px(88),rx:px(64),ry:px(44)};
+const HATCH={x:102,y:93,spacing:14,length:30,width:.6,angle:49*DEG};
+/**
+ * Stuffed cheeks while eating (vertex stage). The sticker does not push the cheeks forward:
+ * it widens the lower face. At mouth height its face is ~7% wider against the eye spacing
+ * than the resting reference, the cheek outline bulges sideways past the jaw and the bottom
+ * contour turns broad and flat (a mochi shape). So the face skin moves sideways only, along
+ * her own left-right axis, growing from nothing on the centreline (`across`) to full at the
+ * outline. Vertically it covers the bottom of the face up (`bottom`) and fades out under the
+ * eyes (`eyes`). Pairs are [zero, full] in face-frame px (x from the centreline, y above the
+ * chin); the mouth and grains near the centre barely move. Widths in metres, per side; the
+ * food cheek (her left, where the sticker draws the bracket) is a little fuller, and each
+ * chew presses the food out a little further.
+ */
+const STUFFED={food:.0011,other:.0009,across:[5,150],bottom:[-15,20],eyes:[118,75],chew:.2};
 /** The closed-eye shapes keep the sclera frame they were drawn in. */
 const SHUT={u:px(8.6),v:px(2),rx:px(44.7),ry:px(41.8)};
 const MOUTH={top:CHIN+px(63.5),bottom:CHIN+px(16.5),rx:px(28)};
@@ -48,7 +100,7 @@ const BLUSH={x:px(120),y:CHIN+px(46),rx:px(62),ry:px(50)};
 /** Anything behind this depth is the back of the head shell. */
 const FRONT_Z=.14;
 
-export type FaceState={blink:number;laugh:number;sob:number;angry:number;time:number};
+export type FaceState={blink:number;laugh:number;sob:number;angry:number;eat:number;chew:number;time:number};
 type Float=Node<'float'>;
 type Vec2=Node<'vec2'>;
 type Vec3=Node<'vec3'>;
@@ -59,7 +111,8 @@ type Vec3=Node<'vec3'>;
  * uniform writes per frame.
  */
 export function createFishFace(skin:Vec3) {
-  const blink=uniform(0),laugh=uniform(0),sob=uniform(0),angry=uniform(0),bounce=uniform(0),quiver=uniform(0);
+  const blink=uniform(0),laugh=uniform(0),sob=uniform(0),angry=uniform(0),eat=uniform(0),chew=uniform(0),bounce=uniform(0),quiver=uniform(0);
+  const lateral=uniform(new Vector3(1,0,0));
   const rest=attribute('restPosition','vec3') as unknown as Vec3;
   const p=rest.xy,side=p.x.sign(),ax=p.x.abs();
   // One pixel-footprint estimate shared by every edge keeps the ink crisp at any zoom.
@@ -90,42 +143,76 @@ export function createFishFace(skin:Vec3) {
   };
   const over=(base:Vec3,ink:Vec3,alpha:Float)=>mix(base,ink,alpha.clamp(0,1)) as Vec3;
   const ink=(hex:string)=>color(hex) as unknown as Vec3;
+  /**
+   * Distance to a circular ink arc (shorter than a half turn) from a to b, reference px; ends
+   * flagged in `taper` thin to a point.
+   */
+  const arc=(q:Vec2,{c,r,a,b}:{c:number[];r:number;a:number[];b:number[]},taper:[boolean,boolean])=>{
+    const v=q.sub(vec2(px(c[0]),px(c[1])));
+    const ax=a[0]-c[0],ay=a[1]-c[1],bx=b[0]-c[0],by=b[1]-c[1],turnSign=Math.sign(ax*by-ay*bx);
+    // Inside the wedge the ring is nearest; outside it, the nearer end point.
+    const inside=v.y.mul(ax).sub(v.x.mul(ay)).mul(turnSign).min(v.x.mul(by).sub(v.y.mul(bx)).mul(turnSign)).greaterThanEqual(0);
+    const toA=q.sub(vec2(px(a[0]),px(a[1]))).length(),toB=q.sub(vec2(px(b[0]),px(b[1]))).length();
+    let width=float(px(MOUTH_LINE)) as Float;
+    if(taper[0])width=width.mul(smoothstep(0,px(7),toA).mul(.8).add(.2)) as Float;
+    if(taper[1])width=width.mul(smoothstep(0,px(7),toB).mul(.8).add(.2)) as Float;
+    return inside.select(v.length().sub(px(r)).abs(),toA.min(toB)).sub(width) as Float;
+  };
 
   const happy=smoothstep(.25,.75,laugh),weepy=smoothstep(.25,.75,sob),cross=smoothstep(.1,.45,angry);
   // Expressions are sequenced, never cross-faded: the lids shut first, then the next shape
-  // grows out of the lid line, so no half-transparent eye is ever on screen. The angry eye is
-  // swapped in while the lids are shut and then opens narrowed.
-  const arcIn=smoothstep(.4,.45,laugh),chevronIn=smoothstep(.36,.4,sob),angryIn=smoothstep(.4,.45,angry);
+  // grows out of the lid line, so no half-transparent eye is ever on screen. The angry and
+  // eating eyes are swapped in while the lids are shut and then open.
+  const arcIn=smoothstep(.4,.45,laugh),chevronIn=smoothstep(.36,.4,sob),angryIn=smoothstep(.4,.45,angry),eatIn=smoothstep(.4,.45,eat);
   const angryShut=smoothstep(.05,.3,angry).mul(float(1).sub(smoothstep(.5,.85,angry)));
-  const closed=blink.max(smoothstep(.05,.45,laugh)).max(smoothstep(.05,.4,sob)).max(angryShut).clamp(0,1);
+  const eatShut=smoothstep(.05,.3,eat).mul(float(1).sub(smoothstep(.5,.85,eat)));
+  // Blush and mouth slide over while the eyes swap; the ω and grains appear once the old mouth is gone.
+  const munch=smoothstep(.1,.45,eat),munchIn=smoothstep(.45,.55,eat);
+  // No blinks through the content half-lidded eating eye.
+  const closed=blink.mul(float(1).sub(eatIn)).max(smoothstep(.05,.45,laugh)).max(smoothstep(.05,.4,sob)).max(angryShut).max(eatShut).clamp(0,1);
   // Iris-centred eye space: u grows outward on both sides, v up. Lids close onto v=-6 px.
   const q=vec2(ax.sub(EYE.x),p.y.sub(EYE.y)) as Vec2;
   const open=float(1).sub(closed).max(.05);
   const lid=px(-6);
-  const squashed=vec2(q.x,q.y.sub(lid).div(open).add(lid)) as Vec2;
+  const widen=mix(float(1),float(EAT_EYE_WIDTH),eatIn);
+  const squashed=vec2(q.x.div(widen),q.y.sub(lid).div(open).add(lid)) as Vec2;
   const visible=float(1).sub(smoothstep(.7,.95,closed));
 
   const opening=ellipse(turn(squashed.sub(vec2(OPENING.u,OPENING.v)) as Vec2,OPENING.angle),OPENING.rx,OPENING.ry);
   const angryLid=aboveCurve(squashed,ANGRY_LID);
-  const sclera=mix(opening,opening.max(angryLid),angryIn) as Float;
+  // Positive below the eating lid; pushed a metre away while not eating.
+  const eatLid=aboveCurve(squashed,EAT_LID);
+  const eatCut=eatLid.negate().sub(float(1).sub(eatIn)) as Float;
+  const sclera=(mix(opening,opening.max(angryLid),angryIn) as Float).max(eatCut);
   const iris=ellipse(turn(squashed,-IRIS.lean),IRIS.rx,IRIS.ry);
   // Inside the iris the light is shared, not mirrored: both eyes catch the same window up
   // and to screen-left, and the lit lower bowl leans the same way.
-  const glint=vec2(p.x.sub(side.mul(EYE.x)),squashed.y) as Vec2;
-  const bowl=ellipse(glint.sub(vec2(px(3),px(-40))),px(40),px(40)).max(iris.add(px(2.2)));
-  // The pupil is a notch of the dark upper iris dropping into the bowl.
-  const pupil=ellipse(glint.sub(vec2(px(.5),px(-6))),px(8),px(10.5));
-  const pool=ellipse(glint.sub(vec2(px(1.4),px(-29.8))),px(15.6),px(15.6)).max(iris.add(px(2.4)));
+  const glint=vec2(p.x.sub(side.mul(EYE.x)).div(widen),squashed.y) as Vec2;
+  const at=(rest:[number,number],eating:[number,number])=>mix(vec2(px(rest[0]),px(rest[1])),vec2(px(eating[0]),px(eating[1])),eatIn) as Vec2;
+  const bowlRadius=mix(float(px(40)),float(px(EAT_BOWL.r)),eatIn) as Float;
+  const bowl=ellipse(glint.sub(at([3,-40],[EAT_BOWL.x,EAT_BOWL.y])) as Vec2,bowlRadius,bowlRadius).max(iris.add(px(2.2)));
+  // The pupil is a notch of the dark upper iris dropping into the bowl; eating, a wide dark oval.
+  const pupilSize=at([8,10.5],[EAT_PUPIL.rx,EAT_PUPIL.ry]);
+  const pupil=ellipse(glint.sub(at([.5,-6],[EAT_PUPIL.x,EAT_PUPIL.y])) as Vec2,pupilSize.x,pupilSize.y);
+  const poolSize=at([15.6,15.6],[EAT_POOL.rx,EAT_POOL.ry]);
+  const pool=ellipse(glint.sub(at([1.4,-29.8],[EAT_POOL.x,EAT_POOL.y])) as Vec2,poolSize.x,poolSize.y).max(iris.add(px(2.4)));
   const shade=smoothstep(px(-6),IRIS.ry,squashed.y);
   const navy=ink('#1d3170');
-  const irisColor=mix(navy,ink('#0d1639'),shade) as Vec3;
-  // Narrowed, only a small highlight shows under the lowered lid.
-  const glintAt=mix(vec2(px(-13.1),px(22.5)),vec2(px(-3),px(10)),angryIn) as Vec2;
-  const glintSize=mix(float(px(10)),float(px(5.8)),angryIn) as Float;
+  // The sticker's eating iris is a lighter, purpler navy.
+  const irisColor=mix(mix(navy,ink('#0d1639'),shade),mix(ink('#2d3a88'),ink('#161d50'),shade),eatIn) as Vec3;
+  // Narrowed, only a small highlight shows under the lowered lid; eating, one round highlight
+  // high in the middle.
+  const glintAt=mix(mix(vec2(px(-13.1),px(22.5)),vec2(px(-3),px(10)),angryIn),vec2(px(-1),px(30)),eatIn) as Vec2;
+  const glintSize=mix(mix(float(px(10)),float(px(5.8)),angryIn),float(px(6.2)),eatIn) as Float;
   const bigGlint=ellipse(glint.sub(glintAt) as Vec2,glintSize.mul(.98),glintSize);
-  const smallGlint=ellipse(glint.sub(vec2(px(6.3),px(25.8))),px(3.9),px(3.4));
-  // The broad soft sheen the reference shows beside the highlight.
-  const sheenSpot=float(1).sub(smoothstep(.3,1,glint.sub(vec2(px(9),px(31))).div(vec2(px(15),px(8))).length())) as Float;
+  const smallSize=at([3.9,3.4],[1.6,1.6]);
+  const smallGlint=ellipse(glint.sub(at([6.3,25.8],[12.4,24.4])) as Vec2,smallSize.x,smallSize.y);
+  // The broad soft sheen the reference shows beside the highlight (not in the eating eye).
+  const sheenSpot=float(1).sub(smoothstep(.3,1,glint.sub(vec2(px(9),px(31))).div(vec2(px(15),px(8))).length())).mul(float(1).sub(eatIn)) as Float;
+  // Eating: a white teardrop standing in the pupil, a sparkle tick and two specks in the bowl.
+  const tear=fill(stroke(glint,[.2,14],[.2,21.8],2.6,.35)).mul(eatIn) as Float;
+  const specks=fill(stroke(glint,[-16.8,17.4],[-16.8,21],.7,.7).min(ellipse(glint.sub(vec2(px(-15),px(8.2))) as Vec2,px(1),px(1)))
+    .min(ellipse(glint.sub(vec2(px(16.4),px(8.8))) as Vec2,px(1),px(1)))).mul(eatIn) as Float;
 
   // Upper lash, traced from both reference eyes: from the eye opening up to a fitted top edge,
   // thickening toward the outer shoulder, then a wing hugging the sclera down to a point at
@@ -193,8 +280,9 @@ export function createFishFace(skin:Vec3) {
   // Mouth: a soft rounded ᗜ. Laughing widens and bounces it; crying squeezes it and bends
   // the corners down into the jelly baby's wobbling frown. Anger shrinks it to nothing, and
   // the pout appears in its place.
-  const wide=float(1).add(happy.mul(.26)).sub(weepy.mul(.22)).mul(float(1).sub(cross.mul(.6)));
-  const tall=float(1).add(happy.mul(.18).add(bounce.mul(happy).mul(.3))).sub(weepy.mul(.5)).mul(float(1).sub(cross)).max(.02);
+  const shut=cross.max(munch);
+  const wide=float(1).add(happy.mul(.26)).sub(weepy.mul(.22)).mul(float(1).sub(shut.mul(.6)));
+  const tall=float(1).add(happy.mul(.18).add(bounce.mul(happy).mul(.3))).sub(weepy.mul(.5)).mul(float(1).sub(shut)).max(.02);
   const middle=(MOUTH.top+MOUTH.bottom)/2;
   const mu=p.x.div(wide.mul(MOUTH.rx));
   const sag=mu.mul(mu).mul(px(13)).sub(px(5)).mul(weepy);
@@ -209,32 +297,57 @@ export function createFishFace(skin:Vec3) {
   const mouth=mix(upperLip,cup,blend).add(blend.mul(float(1).sub(blend)).mul(corners)) as Float;
   // A darker throat band under the lip line over a flat, light tongue.
   const throat=smoothstep(MOUTH.bottom+(MOUTH.top-MOUTH.bottom)*.62,MOUTH.bottom+(MOUTH.top-MOUTH.bottom)*.8,m.y);
-  const mouthShown=float(1).sub(smoothstep(.35,.45,angry));
+  const mouthShown=float(1).sub(smoothstep(.35,.45,angry.max(eat)));
   // The pout, from the angry reference: a little flat-topped arch with a tick rising from
   // each shoulder, like a puckered "3" turned on its side.
   const poutIn=smoothstep(.45,.55,angry);
   const pq=vec2(ax,p.y.sub(CHIN)).sub(vec2(0,px(40))).div(mix(float(.6),float(1),poutIn)).add(vec2(0,px(40))) as Vec2;
   const pout=fill(stroke(pq,[0,43.5],[6.5,44.5],1.2,1.3).min(stroke(pq,[6.5,44.5],[13.5,34],1.3,.55)).min(stroke(pq,[6.5,44.5],[9,51.5],1,.35))).mul(poutIn) as Float;
 
-  const blushShape=float(1).sub(smoothstep(.2,1,vec2(ax.sub(BLUSH.x),p.y.sub(BLUSH.y)).div(vec2(BLUSH.rx,BLUSH.ry)).length()));
-  const blush=blushShape.mul(float(.62).add(happy.mul(.2)).add(weepy.mul(.24)).add(cross.mul(.3))) as Float;
+  // Eating: the ω, worked up and down by each chew (lobes deepen as the jaw closes), and the
+  // cheek bracket swelling outward with the food.
+  const chewY=p.y.sub(CHIN).sub(px(66)).add(chew.mul(px(1.6))).div(chew.mul(.22).add(1)).add(px(66));
+  const chewQ=vec2(p.x,chewY) as Vec2;
+  const omega=arc(chewQ,OMEGA_LEFT,[true,false]).min(arc(chewQ,OMEGA_RIGHT,[false,false]));
+  const cheek=arc(vec2(p.x.sub(chew.mul(px(1.3))),p.y.sub(CHIN)) as Vec2,CHEEK,[true,true]);
+  const munchMouth=fill(omega.min(cheek)).mul(munchIn) as Float;
+  let grains=float(1) as Float;
+  for(const [x,y,r] of GRAINS)grains=grains.min(ellipse(vec2(p.x.sub(px(x)),p.y.sub(CHIN+px(y))) as Vec2,px(r),px(r))) as Float;
 
-  let face=over(skin,ink('#f88f92'),blush);
+  const blushAt=mix(vec2(BLUSH.x,BLUSH.y),vec2(EAT_BLUSH.x,EAT_BLUSH.y),munch) as Vec2;
+  const blushSize=mix(vec2(BLUSH.rx,BLUSH.ry),vec2(EAT_BLUSH.rx,EAT_BLUSH.ry),munch) as Vec2;
+  const blushShape=float(1).sub(smoothstep(.2,1,vec2(ax.sub(blushAt.x),p.y.sub(blushAt.y)).div(blushSize).length()));
+  const blush=blushShape.mul(float(.62).add(happy.mul(.2)).add(weepy.mul(.24)).add(cross.mul(.3)).add(munch.mul(.06))) as Float;
+  // The hatching runs "/" on both cheeks (screen space, not mirrored), five strokes each.
+  const hatchQ=vec2(p.x.sub(side.mul(px(HATCH.x))),p.y.sub(CHIN+px(HATCH.y)));
+  const hc=Math.cos(HATCH.angle),hs=Math.sin(HATCH.angle);
+  const across=hatchQ.x.mul(hs).sub(hatchQ.y.mul(hc)),along=hatchQ.x.mul(hc).add(hatchQ.y.mul(hs));
+  const strokeIndex=across.div(px(HATCH.spacing*hs)).round().clamp(-2,2);
+  const strokeHalf=float(px(HATCH.length/2-HATCH.width)).mul(float(1).sub(strokeIndex.abs().mul(.12)));
+  const hatch=fill(vec2(along.sub(strokeIndex.mul(px(HATCH.spacing*hc))).abs().sub(strokeHalf).max(0),across.sub(strokeIndex.mul(px(HATCH.spacing*hs)))).length().sub(px(HATCH.width))).mul(munchIn) as Float;
+
+  // The sticker's eating blush is a softer peach than the resting rose.
+  let face=over(skin,mix(ink('#f88f92'),ink('#f7a097'),munch) as Vec3,blush);
+  face=over(face,ink('#ec7473'),hatch.mul(.5));
   // The whites sit in the lash's shadow at the top, as on the reference.
   const lashShadow=float(1).sub(smoothstep(0,px(14),sclera.negate())).mul(smoothstep(px(-10),px(12),squashed.y));
   const white=mix(ink('#e3dee1'),ink('#9d9599'),lashShadow) as Vec3;
   // The iris, not the sclera, defines the bottom and inner edge of the eye, rimmed by a hairline of white.
-  const irisMask=mix(iris,iris.max(angryLid),angryIn) as Float;
+  const irisMask=(mix(iris,iris.max(angryLid),angryIn) as Float).max(eatCut);
   face=over(face,ink('#e3dee1'),fill(irisMask.sub(px(1.6))).mul(visible).mul(.7));
   face=over(face,white,fill(sclera).mul(visible));
   const inIris=fill(irisMask).mul(visible) as Float;
   face=over(face,irisColor,inIris);
-  face=over(face,ink('#2188be'),fill(bowl).mul(inIris));
-  face=over(face,navy,fill(pupil).mul(inIris));
-  face=over(face,ink('#8ccade'),fill(pool).mul(inIris));
+  const eatBowl=mix(ink('#57a5ee'),ink('#a6ecff'),smoothstep(px(14),px(2),squashed.y)) as Vec3;
+  face=over(face,mix(ink('#2188be'),eatBowl,eatIn) as Vec3,fill(bowl).mul(inIris));
+  face=over(face,mix(navy,ink('#0f1640'),eatIn) as Vec3,fill(pupil).mul(inIris));
+  face=over(face,mix(ink('#8ccade'),ink('#e6faff'),eatIn) as Vec3,fill(pool).mul(inIris));
   face=over(face,ink('#8f9cc8'),sheenSpot.mul(inIris).mul(.45));
   face=over(face,ink('#eceef4'),fill(bigGlint).mul(inIris));
   face=over(face,ink('#cfd8f0'),fill(smallGlint).mul(inIris));
+  face=over(face,ink('#f4f7fc'),tear.max(specks).mul(inIris));
+  // A dark rim along the eating lid where it crosses the iris.
+  face=over(face,ink('#1a2152'),fill(eatLid.sub(px(1.4))).mul(inIris).mul(eatIn));
   const lashInk=ink('#2a1613');
   face=over(face,ink('#c06a5e'),crease.mul(visible).mul(.8));
   face=over(face,ink('#b0574d'),upperStrand.mul(visible));
@@ -248,18 +361,38 @@ export function createFishFace(skin:Vec3) {
   face=over(face,mix(ink('#ffacaa'),ink('#d5615a'),throat) as Vec3,fill(mouth).mul(mouthShown));
   face=over(face,ink('#c4505c'),fill(mouth.abs().sub(px(1.1))).mul(.3).mul(mouthShown));
   face=over(face,ink('#a0706a'),pout.mul(.85));
+  face=over(face,ink('#561c1a'),munchMouth);
+  face=over(face,ink('#e3a050'),fill(grains).mul(munchIn));
+  face=over(face,ink('#fbd189'),fill(grains.add(px(1))).mul(munchIn));
 
   // Only the bare front of the head shell is paintable; hair in front hides it naturally.
   const front=smoothstep(FRONT_Z,FRONT_Z+.04,rest.z);
   const paintable=(attribute('faceMask','float') as unknown as Float).mul(front);
   const painted=mix(skin,face,paintable) as Vec3;
+
+  // Eating is animation, so it deforms only the rendered mesh, never the playable cage. Like
+  // the tail sway, picking and the floor shadow keep the solver's surface; at about a
+  // millimetre the difference is invisible, and a resting body stays asleep.
+  const cheekRamp=(value:Float,[zero,full]:number[],origin=0)=>smoothstep(origin+px(zero),origin+px(full),value) as Float;
+  const cheekSpread=cheekRamp(ax,STUFFED.across).mul(cheekRamp(p.y,STUFFED.bottom,CHIN)).mul(cheekRamp(p.y,STUFFED.eyes,CHIN))
+    .mul(mix(float(STUFFED.other),float(STUFFED.food),smoothstep(px(-10),px(10),p.x)))
+    .mul(munch).mul(chew.mul(STUFFED.chew).add(1))
+    // The head-skin shell only, and only its front half (not the back of the head at cheek height).
+    .mul(attribute('faceMask','float')).mul(smoothstep(.02,.12,rest.z)) as Float;
   return {
+    /**
+     * World-space offset added to the vertex position (metres): the lower face widening
+     * sideways along her current left-right axis (`lateral`, kept up to date by the caller).
+     */
+    positionOffset:lateral.mul(side.mul(cheekSpread)) as Vec3,
+    /** Her current left-right axis (+X, toward her left), world space, unit length. */
+    lateral,
     // Brows are painted over the bangs in front of the forehead too.
     colorNode:over(over(painted,ink('#1c2556'),calm.mul(front).mul(.9)),ink('#3e3346'),frown.mul(front).mul(.85)),
     /** 1 where the surface is a glossy eye: open, or squeezed shut in a sob. */
     glossNode:fill(sclera.min(irisMask)).mul(visible).max(chevron).mul(paintable) as Float,
     set(state:FaceState) {
-      blink.value=state.blink;laugh.value=state.laugh;sob.value=state.sob;angry.value=state.angry;
+      blink.value=state.blink;laugh.value=state.laugh;sob.value=state.sob;angry.value=state.angry;eat.value=state.eat;chew.value=state.chew;
       bounce.value=.5+.5*Math.sin(state.time*19);
       quiver.value=Math.sin(state.time*33)*px(3)*state.sob;
     },

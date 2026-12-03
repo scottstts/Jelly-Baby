@@ -139,7 +139,7 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   const worldRoots=[worlds.home,worlds.toys,worlds.soccerWorld],worldFacilities=[facilities,worlds.toyFacilities,worlds.soccerFacilities];
   let paused:{roots:boolean[];facilities:boolean[];input:Pick<Input,'bodyControlled'|'menuOpen'|'soccerOnField'|'soccerCameraObstacles'|'facilityCameraDistance'|'vehicleInput'|'ridingVehicle'|'vehicleHeading'>}|undefined;
   const characters=new CharacterSwitch({
-    fish:{renderer,scene,camera,input,sound,clock:physicsClock,optics,present,fail},
+    fish:{renderer,scene,camera,input,sound,clock:physicsClock,optics,facilityShadows,present,fail},
     stage,
     busy:()=>worlds.loading||worlds.menu.opened||lightingMode.switching,
     pauseJelly:()=>{

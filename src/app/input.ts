@@ -328,6 +328,23 @@ export class Input {
     this.temp.copy(body.center).sub(this.controls.target);
     this.camera.position.add(this.temp);this.controls.target.copy(body.center);this.follow.copy(body.center);this.controls.update();
   }
+  /**
+   * Place the orbit camera around the character: `azimuth` radians from her front toward
+   * her left (+X), `distance` metres from the follow target, and as low as the current
+   * polar limit allows.
+   */
+  frameCharacter(azimuth:number,distance:number) {
+    const target=this.temp.copy(this.body.center);target.y=Math.max(.025,target.y);
+    this.follow.copy(target);this.controls.target.copy(target);
+    // The grazing limit depends on the camera's own height, so settle it by iteration.
+    let polar=1.2;
+    for(let i=0;i<8;i++) {
+      this.camera.position.set(target.x+Math.sin(azimuth)*Math.sin(polar)*distance,target.y+Math.cos(polar)*distance,target.z+Math.cos(azimuth)*Math.sin(polar)*distance);
+      this.camera.updateMatrixWorld();
+      polar=(this.grazing?horizonPolarLimit(this.camera):Math.PI/2-THREE.MathUtils.degToRad(this.camera.fov)/2-.10)-.002;
+    }
+    this.controls.maxPolarAngle=polar+.002;this.controls.update();
+  }
   teleport() {
     this.recenter();this.temp.copy(this.body.center).sub(this.controls.target);
     this.camera.position.add(this.temp);this.controls.target.copy(this.body.center);this.follow.copy(this.body.center);this.controls.update();

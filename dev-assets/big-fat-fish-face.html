@@ -18,6 +18,8 @@
   <label>laugh <input id="laugh" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label>cry <input id="sob" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label>angry <input id="angry" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label>eat <input id="eat" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label>chew <input id="chew" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label><input id="live" type="checkbox"> animate</label>
 </nav>
 <img src="../refs/big-fat-fish-ref.webp" alt="reference">
@@ -54,12 +56,13 @@ if(query.has('overlay')){
   const ref=document.querySelector('img');
   Object.assign(ref.style,{right:'auto',bottom:'auto',borderRadius:'0',boxShadow:'none',pointerEvents:'none',opacity:query.get('overlay'),
     width:number('rw',600)+'px',left:number('rx',0)+'px',top:number('ry',0)+'px'});
-  // ?roll=4.2 levels the reference's rolled head about the midpoint between its eyes.
-  if(query.has('roll')){const s=number('rw',600)/1024;Object.assign(ref.style,{transformOrigin:`${459.5*s}px ${460.25*s}px`,transform:`rotate(${number('roll',0)}deg)`});}
+  // ?roll=4.2 levels the reference's rolled head about the midpoint between its eyes
+  // (?rox=&roy= in reference pixels for another reference; ?rn= its natural width).
+  if(query.has('roll')){const s=number('rw',600)/number('rn',1024);Object.assign(ref.style,{transformOrigin:`${number('rox',459.5)*s}px ${number('roy',460.25)*s}px`,transform:`rotate(${number('roll',0)}deg)`});}
   document.querySelector('nav').style.display=query.has('nav')?'':'none';
 }
 if(query.has('noref'))document.querySelector('img').style.display='none';
-for(const id of ['blink','laugh','sob','angry'])if(query.has(id))input(id).value=query.get(id);
+for(const id of ['blink','laugh','sob','angry','eat','chew'])if(query.has(id))input(id).value=query.get(id);
 // ?ref=<path> overlays another reference, e.g. ../refs/big-fat-fish-angry-ref.webp.
 if(query.has('ref'))document.querySelector('img').src=query.get('ref');
 function resize(){const w=innerWidth,h=innerHeight;renderer.setDrawingBufferSize(w,h,Math.min(devicePixelRatio,2));camera.aspect=w/h;camera.updateProjectionMatrix();}
@@ -67,7 +70,10 @@ addEventListener('resize',resize);resize();
 await renderer.init();
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{
-  fish.pose({blink:+input('blink').value,laugh:+input('laugh').value,sob:+input('sob').value,angry:+input('angry').value,time:input('live').checked?clock.getElapsedTime():0});
+  const time=input('live').checked?clock.getElapsedTime():0;
+  // Animating chews at the game's 3.1 Hz; otherwise the slider holds the jaw.
+  const chew=input('live').checked&&+input('eat').value>.85?.5-.5*Math.cos(time*3.1*Math.PI*2):+input('chew').value;
+  fish.pose({blink:+input('blink').value,laugh:+input('laugh').value,sob:+input('sob').value,angry:+input('angry').value,eat:+input('eat').value,chew,time});
   controls.update();renderer.render(scene,camera);
 });
 </script>

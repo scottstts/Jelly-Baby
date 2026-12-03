@@ -20,6 +20,7 @@ src/
 │   ├── main/facilities/         Playroom facilities: bed, swing, trampoline, wearables
 │   ├── toy-track/               Track layout, road/scenery, and tricycle facility
 │   ├── soccer/                  Stadium, ball/keeper, turf, field camera, collision and sound
+│   ├── fish/                    The big fat fish's play area: layout and rice table
 │   ├── destination-menu.ts      Modal selection and keyboard boundary
 │   └── travel.ts                World roots, managers, loading, and portal travel
 └── main.ts                      Browser shell entry point
