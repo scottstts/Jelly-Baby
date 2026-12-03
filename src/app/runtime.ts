@@ -10,7 +10,7 @@ import { loadTableTextures, makeTable } from '../graphics/scene/table.ts';
 import { Locomotion } from './locomotion.ts';
 import { Input } from './input.ts';
 import { JellySound } from './sound.ts';
-import { createRenderer, resizeView } from '../graphics/scene/renderer.ts';
+import { createRenderer, FLOOR_FOG, resizeView } from '../graphics/scene/renderer.ts';
 import { OpticalTransport } from '../graphics/optics/transport.ts';
 import { createComposite } from '../graphics/scene/composite.ts';
 import { FixedStepper } from './fixed-step.ts';
@@ -39,7 +39,7 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   // gesture can unlock Web Audio even while assets and shaders are settling.
   const sound=new JellySound();
   const scene=new THREE.Scene();
-  scene.background=new THREE.Color('#e8d9c3');scene.fog=new THREE.Fog('#e8d9c3',2,12);
+  scene.background=new THREE.Color('#e8d9c3');scene.fog=new THREE.Fog('#e8d9c3',FLOOR_FOG.near,FLOOR_FOG.far);
   const camera=new THREE.PerspectiveCamera(36,1,.001,40);
   camera.position.set(.111,.170,.256);
   stage('Loading the little room');

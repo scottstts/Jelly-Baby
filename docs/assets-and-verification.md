@@ -144,7 +144,7 @@ one regression is needed.
 | `npm run test:multitouch` | Verify simultaneous grips and cleanup paths. |
 | `npm run test:orientation` | Compile and compare indexed repair with full-scan native repair; requires a WASM-capable clang. |
 | `npm run test:deformation` | Verify sustained frame-cadenced multi-drag, bounded recovery, volume, release/sleep and post-solver contacts. |
-| `node --experimental-strip-types scripts/verify-fish.mjs` | Build the big fat fish cage from the GLB and verify connectivity, embedding, leg weights, solver budget, standing sag, walking and hopping. |
+| `node --experimental-strip-types scripts/verify-fish.mjs` | Build the big fat fish cage from the GLB and verify connectivity, embedding, leg weights, solver budget, standing sag, walking and hopping; that a small tug reads as gentle and a big yank as rough; and that a rough release sulks while a gentle one laughs. |
 | `npm run test:performance` | Verify bounded stepping and optimized data paths. |
 | `npm run benchmark` | Intended to print CPU timings for walking and severe stretching; currently stale. |
 

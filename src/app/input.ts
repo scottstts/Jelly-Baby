@@ -6,6 +6,7 @@ import type { JellySound } from './sound.ts';
 import { surfaceGrab, projectGrabTarget, advanceGrabTarget } from '../physics/grab.ts';
 import { MAX_GRABS } from '../physics/soft-body-kernel.js';
 import { SurfaceBVH } from '../graphics/optics/refractive-light.js';
+import { horizonPolarLimit } from '../graphics/scene/renderer.ts';
 import type { CollisionBox } from '../facilities/collision.ts';
 import { TricycleCamera } from '../worlds/toy-track/facilities/tricycle/camera.ts';
 import { SoccerCameraPitch } from '../worlds/soccer/camera.ts';
@@ -60,6 +61,7 @@ export class Input {
   body:SoftBody;
   mesh:THREE.Mesh;
   rig:Locomotion;
+  private grazing=false;
   readonly sound:JellySound;
   constructor(camera:THREE.PerspectiveCamera,canvas:HTMLCanvasElement,
     body:SoftBody,mesh:THREE.Mesh,rig:Locomotion,sound:JellySound) {
@@ -291,7 +293,7 @@ export class Input {
     const soccer=this.soccerOnField();
     this.controls.maxDistance=.42;
     this.soccerCamera.setFieldState(this.camera,soccer);
-    this.controls.maxPolarAngle=this.soccerCamera.needsWidePolarLimit?1.46:Math.PI/2-THREE.MathUtils.degToRad(this.camera.fov)/2-.10;
+    this.controls.maxPolarAngle=this.soccerCamera.needsWidePolarLimit?1.46:this.grazing?horizonPolarLimit(this.camera):Math.PI/2-THREE.MathUtils.degToRad(this.camera.fov)/2-.10;
     const riding=this.ridingVehicle(),mode=soccer?'soccer':riding?'vehicle':'walk';
     if(mode!==this.hintMode) {
       this.hintMode=mode;
@@ -313,9 +315,12 @@ export class Input {
     this.soccerCamera.update(this.camera,dt,this.soccerCameraObstacles());
   }
   recenter() {this.clear();this.rig.reset();}
-  /** Hand keyboard, touch, grabbing and the follow camera to another soft body. */
-  setCharacter(body:SoftBody,mesh:THREE.Mesh,rig:Locomotion) {
-    this.clear();this.body=body;this.mesh=mesh;this.rig=rig;
+  /**
+   * Hand keyboard, touch, grabbing and the follow camera to another soft body.
+   * @param grazing let the orbit drop until the horizon just leaves the frame.
+   */
+  setCharacter(body:SoftBody,mesh:THREE.Mesh,rig:Locomotion,grazing=false) {
+    this.clear();this.body=body;this.mesh=mesh;this.rig=rig;this.grazing=grazing;
     let bvh=this.grabBVHs.get(body);
     if(!bvh){bvh=new SurfaceBVH(body.surface);this.grabBVHs.set(body,bvh);}
     this.grabBVH=bvh;

@@ -10,7 +10,7 @@ src/
 ├── facilities/                  Shared facility contract, collision, sound, shadows, portals
 ├── graphics/
 │   ├── character/               Jelly body, face, expression, and flavor rendering
-│   │   └── fish/                Big fat fish model loading, material, painted face, floor shadow
+│   │   └── fish/                Big fat fish model loading, material, painted face, tail sway, floor shadow
 │   ├── optics/                  Refractive light field and worker transport
 │   ├── scene/                   Renderer, environment, table, compositing, warmup
 │   └── shared/                  Manufactured geometry, toy parts, shared materials

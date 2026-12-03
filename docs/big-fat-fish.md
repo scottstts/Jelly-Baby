@@ -99,8 +99,15 @@ deforms with the soft body and costs a few uniform writes per frame.
 - The layout was measured off `refs/big-fat-fish-ref.webp` in reference pixels
   and placed by overlaying the reference on a matched render
   (`dev-assets/big-fat-fish-face.html?overlay=…`). Judging by eye at game zoom
-  was not accurate enough; an earlier layout sat 2% of her height too high and
-  hid the eyes under the bangs. Re-use the overlay for any face change.
+  was not accurate enough. Re-use the overlay for any face change, and compare
+  numerically: row/column scans of colour classes and per-eye crops of the
+  render against the reference caught 2–8 px errors that looked "close" side by
+  side.
+- The reference head is rolled about 4° (the screen-right eye sits 13 px higher), and
+  its two eyes also differ in width (63 vs 71 px). Measure each eye about its own
+  iris centre in a levelled copy (rotate about the midpoint between the eyes),
+  mirror, and average. The symmetric face sits at the levelled height; biasing
+  it toward either eye made the eyes look wrong.
 - Align the overlay on the face contour (cheek edges, chin, collar bow), not
   on the whole silhouette. Her generated head and hair differ from the
   reference, and her face is about 12% larger relative to her head, so a
@@ -110,17 +117,28 @@ deforms with the soft body and costs a few uniform writes per frame.
   matched view is
   `?overlay=.5&rw=1617&rx=-216&ry=-314&dist=.42&ty=.046&fov=6` at a 1024×768
   viewport.
-- The reference head is turned slightly, so its two eyes differ in height; the
-  symmetric layout sits between them, biased toward the nearer (lower) eye.
-- The eye is traced, not designed. Outline points were read off a 7× crop of
-  the reference's more frontal eye and fitted: the lash is the band between
-  the eye opening and a larger ellipse on the same centre (13 px over the top,
-  17 px down the outer side), cut by a diagonal from the pointed outer corner
-  into a tail, tapering toward the nose into two red-brown wisps, with a short
-  red-brown lid line above the inner half. Earlier hand-shaped lashes (a thin
-  offset crescent with a separate corner blade) read as slanted or "not the
-  reference" even when correctly placed. The iris, not the sclera, defines the
-  eye's bottom and inner edge.
+- The eye is fitted, not designed, in iris-centred coordinates (u outward):
+  the opening is one ellipse drooping 23° toward the temple; the upper lash
+  edge is a polynomial in u; the wing's lower edge is a line to the tip at
+  (73, 3.5). All fit both eyes within ~1 px. The iris is taller than wide and
+  leans 4° outward. The inner end of the lash lifts off the opening, is cut on a
+  slant and continues as two red-brown strands, and the lash warms to
+  red-brown there and on the wing's lower half. These shapes were measured off
+  the screen-right eye, the one whose inner corner the bangs leave visible on the
+  model.
+- Inside the iris, glints are shared (both at screen-left, one light), but the
+  lit bowl, pupil notch and pale pool are mirrored, each ~4 px toward the nose.
+  The pupil is the upper iris's own navy dropping into the bowl, not a lighter
+  spot. The whites sit in the lash's shadow at the top and a hairline of white
+  rims the iris where it meets skin.
+- The resting brows are thin navy arcs ~120 px above the irises, mostly over
+  the bangs. Like the angry brows they are painted on every front-facing
+  surface (bangs included), not only on the face shell, because the reference
+  draws brows across the hair. Expressions with their own brows (cry, angry)
+  hide them.
+- The mouth is a darker throat band under the lip over a flat light tongue, with
+  only a faint outline; a superellipse cup gives the fuller, rounder bottom.
+  The blush is broad: from just under the eye to below the mouth line.
 - The texture's skin is tanner than the reference. `fish.ts` lifts it toward
   the reference's tone on every skin-coloured texel (keyed so gold trim and
   white cloth are untouched) plus the whole head shell, so face, hands and legs
@@ -131,9 +149,48 @@ deforms with the soft body and costs a few uniform writes per frame.
 - Timing reuses `FaceExpression` (grab → cry, release → laugh, blinks). The cry
   eyes are the jelly baby's folded oval reproduced in 2D; the laugh is also held
   while she is airborne from a hop.
+- Releasing a rough grab sulks instead of laughing (`angry` in
+  `FaceExpression`; the jelly never reports rough handling, so its behaviour is
+  unchanged). The sulk suppresses the hop laugh while it lasts. The angry face
+  is the default eye with its lid lowered onto a curve measured on
+  `refs/big-fat-fish-angry-ref.webp` (levelled, its roll is 8.5°; scaled by iris
+  width since the sticker's proportions differ), a small glint under the lid,
+  slanted brows over each eye, stronger blush and a pout. The open mouth
+  collapses before the pout appears. The angry reference's anger marks (💢) are
+  off the face shell and were left out.
+- `GrabRoughness` (`src/app/grab-roughness.ts`) classifies a grab from its peak
+  pull (target lead over the grabbed point) and peak travel, sampled per physics
+  step. Because the target servo is speed-limited, pull stays under ~8 mm even on
+  a yank and travel carries most of the signal: a 6 cm drag reads as gentle, an
+  8 cm lift as rough. `verify-fish` checks both sides.
+
+## Lower orbit
+
+Her free orbit may drop lower than the jelly's: `Input.setCharacter(..., grazing)`
+switches the polar limit to `horizonPolarLimit`: the frame's top edge (including
+the downward view offset) must still meet the floor before the fog starts
+(`FLOOR_FOG.near`, from the camera's current height). Stopping merely below the
+horizon left a visible fogged fade along the top of the shot. The jelly, facilities and the tricycle chase
+keep the original limit with its extra 0.1 rad of margin.
+
+## Tail sway
+
+`fish/tail.ts` swishes the tail in the vertex stage: a progressive bend about
+the vertical through a tail-root vertex, from two incommensurate sines with a
+lag toward the fluke and a slow wandering envelope. Its weight is built at load
+as the welded mesh component holding the model's outermost vertex (the fluke),
+ramping from the root, so hair and skirt never move. It deliberately breaks the
+rule that the CPU surface is the single source of truth: driving cage nodes would
+keep a resting body awake (the solver, surface upload, BVH and shadow every
+frame) for a tail only two or three cells wide. The cost is that picking and the
+floor shadow use the unswayed tail, which is invisible at this amplitude. It is
+rotation about the world vertical through the deformed root, so it is
+independent of her yaw, and it settles while she is held or airborne.
 
 ## Dev pages
 
 Served by the dev server, never bundled: `dev-assets/big-fat-fish-preview.html`
 plays the raw skeletal clips; `dev-assets/big-fat-fish-face.html` is the
-close-up expression lab with the reference overlay.
+close-up expression lab with the reference overlay (`roll=4.2` levels the
+reference for eye checks, `roll=0` for the mouth; `tx`/`ty` pan the camera,
+`ref=` swaps the overlaid reference, `?tail` shows the tail's sway weight).

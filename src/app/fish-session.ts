@@ -9,6 +9,7 @@ import { OpaqueShadow } from '../graphics/character/fish/shadow.ts';
 import type { RefractiveLightField } from '../graphics/optics/refractive-light.js';
 import { Locomotion } from './locomotion.ts';
 import { FishGait } from './fish-gait.ts';
+import { GrabRoughness } from './grab-roughness.ts';
 import type { Input } from './input.ts';
 import type { JellySound } from './sound.ts';
 import type { FixedStepper } from './fixed-step.ts';
@@ -43,6 +44,7 @@ export class FishSession {
   private readonly gait:FishGait;
   private readonly shadow:OpaqueShadow;
   private readonly host:FishHost;
+  private readonly roughness=new GrabRoughness();
   static async load(host:FishHost) {return new FishSession(host,await loadFishModel());}
   private constructor(host:FishHost,model:FishModel) {
     this.host=host;
@@ -59,19 +61,19 @@ export class FishSession {
     this.rig.pose=this.gait.pose;
     this.rig.onJump=()=>this.gait.jump();
     this.rig.onContact=(speed,foot)=>host.sound.contact(speed,foot);
-    this.fish=new Fish(this.body,model.map);
+    this.fish=new Fish(this.body,model.map,model.tailPivot);
     this.fish.group.visible=false;host.scene.add(this.fish.group);
     this.shadow=new OpaqueShadow(host.optics,this.body,host.fail);
   }
   /** Show her at the table origin and take over the shared shadow field. */
   async enter() {
     this.fish.group.visible=true;this.place();
-    this.host.input.setCharacter(this.body,this.fish.mesh,this.rig);
+    this.host.input.setCharacter(this.body,this.fish.mesh,this.rig,true);
     await this.shadow.refresh(this.host.optics.lightDirection);
   }
   exit() {this.host.input.clear();this.fish.group.visible=false;}
   reset() {
-    this.place();this.host.input.teleport();
+    this.place();this.host.input.teleport();this.roughness.reset();
     void this.shadow.update().catch(this.host.fail);
   }
   refreshLighting(direction:Vector3) {return this.shadow.refresh(direction);}
@@ -85,13 +87,13 @@ export class FishSession {
     const {input,sound,camera,clock}=this.host,body=this.body,rig=this.rig,h=PHYS.step;
     const steps=clock.advance(dt,()=>{
       rig.speedScale=WALK_SPEED_SCALE;rig.cadenceScale=WALK_CADENCE_SCALE;
-      input.step(h);rig.step(h);body.step(h);input.afterPhysicsStep();rig.afterStep();
+      input.step(h);rig.step(h);body.step(h);this.roughness.sample(body.grabs);input.afterPhysicsStep();rig.afterStep();
     });
     if(steps&&body.surfaceDirty) {
       if(!body.isFinite())throw new Error('The soft-body simulation produced an invalid state');
       body.updateSurface();
     }
-    this.fish.update(dt,this.gait.inFlight);
+    this.fish.update(dt,this.gait.inFlight,this.roughness.rough);
     input.update(dt);
     sound.listen(camera,body.center);
     this.shadow.follow();

@@ -70,3 +70,40 @@ for(let i=0;i<240*2;i++){rig.step(PHYS.step);body.step(PHYS.step);peak=Math.max(
 assert(jumped&&peak-ground>.02,`she hops (${((peak-ground)*1000).toFixed(1)} mm)`);
 assert(body.isFinite()&&body.grounded);
 console.log('fish cage',{nodes,elements:cage.tets.length,contacts:cage.contactBindings.length,buildMs:+buildMs.toFixed(1),sagMm:+(sag*1000).toFixed(2),hopMm:+((peak-ground)*1000).toFixed(1)});
+
+// Handling mood: a small tug and release reads as gentle (she laughs), a hard yank or a
+// long drag reads as rough (she sulks). Driven through the same target servo as the pointer.
+const {surfaceGrab,advanceGrabTarget}=await import('../src/physics/grab.ts');
+const {GrabRoughness}=await import('../src/app/grab-roughness.ts');
+const {Vector3}=await import('three');
+function handle(offset,seconds) {
+  for(let i=0;i<240;i++){rig.step(PHYS.step);body.step(PHYS.step);}
+  body.updateSurface();
+  const {indices:ix}=body.surface;let face=0;
+  for(let t=0;t<ix.length;t+=3)if(body.surface.positions[ix[t]*3+1]>body.surface.positions[ix[face]*3+1])face=t;
+  const p=body.surface.positions,point=new Vector3().fromArray(p,ix[face]*3);
+  const grab=surfaceGrab(body,{a:ix[face],b:ix[face+1],c:ix[face+2]},point);assert(grab);
+  const mood=new GrabRoughness(),desired=grab.point.clone().add(offset);
+  body.grabs.push(grab);
+  for(let i=0;i<240*seconds;i++){advanceGrabTarget(grab.target,desired,PHYS.step,grab.point);rig.step(PHYS.step);body.step(PHYS.step);mood.sample(body.grabs);}
+  body.grabs.length=0;mood.sample(body.grabs);
+  for(let i=0;i<240;i++){rig.step(PHYS.step);body.step(PHYS.step);}
+  return mood;
+}
+const tug=handle(new Vector3(.012,.006,0),.6),yank=handle(new Vector3(0,.12,.04),.8);
+assert(!tug.rough,'a small tug is gentle');
+assert(yank.rough,'a big yank is rough');
+assert(body.isFinite());
+console.log('handling',{tug:tug.rough,yank:yank.rough});
+
+// A rough release sulks (eyes reopen narrowed, no laugh) and settles; a gentle one laughs.
+const {FaceExpression}=await import('../src/graphics/character/face-expression.ts');
+function release(rough) {
+  const face=new FaceExpression();let peakAngry=0,peakLaugh=0;
+  for(let t=0;t<1;t+=1/60)face.update(1/60,true,false,false,false,rough);
+  for(let t=0;t<4;t+=1/60){face.update(1/60,false,false,false,false,rough);peakAngry=Math.max(peakAngry,face.angry);peakLaugh=Math.max(peakLaugh,face.laugh);}
+  return {peakAngry,peakLaugh,settled:face.angry};
+}
+const sulk=release(true),giggle=release(false);
+assert(sulk.peakAngry>.99&&sulk.peakLaugh<.01&&sulk.settled<.01,'a rough release sulks, then settles');
+assert(giggle.peakAngry===0&&giggle.peakLaugh>.9,'a gentle release laughs');

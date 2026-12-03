@@ -41,14 +41,29 @@ export function drawingBufferDpr(width:number,height:number,devicePixelRatio:num
   return Number.isFinite(dpr)&&dpr>0?dpr:1;
 }
 
+/** Linear scene fog over the tabletop, metres from the camera. */
+export const FLOOR_FOG={near:2,far:12};
+/**
+ * The lowest orbit (largest polar angle) whose top frame edge still meets the tabletop
+ * before the fog starts, so neither the horizon nor its fogged fade enters a grazing shot.
+ * Accounts for the downward view offset, which lowers the frame's top edge below the
+ * frustum's, and for the camera's current height above the floor. The default orbit keeps
+ * a fixed 0.1 rad margin instead; characters that opt in (the fish) may go this low.
+ */
+export function horizonPolarLimit(camera:THREE.PerspectiveCamera) {
+  const view=camera.view,shift=view?.enabled?2*view.offsetY/view.fullHeight:0;
+  const top=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*(1-shift));
+  return Math.PI/2-top-Math.atan(Math.max(camera.position.y,.005)/FLOOR_FOG.near);
+}
+
 export function resizeView(renderer:THREE.WebGPURenderer,camera:THREE.PerspectiveCamera,controls:OrbitControls,maxDpr=1.7) {
   if(window.innerWidth<=0||window.innerHeight<=0)return;
   const width=Math.max(1,window.innerWidth),height=Math.max(1,window.innerHeight);
   renderer.setDrawingBufferSize(width,height,drawingBufferDpr(width,height,window.devicePixelRatio,maxDpr));
   camera.aspect=width/height;
   camera.fov=2*Math.atan(Math.tan(18*Math.PI/180)*Math.max(1,.85/camera.aspect))*180/Math.PI;
-  // Every visible ray meets the tabletop. The horizon never enters the frame.
-  controls.maxPolarAngle=Math.PI/2-THREE.MathUtils.degToRad(camera.fov)/2-.10;
   camera.setViewOffset(width,height,0,height*(width<700?.075:.025),width,height);
-  camera.updateProjectionMatrix();controls.update();
+  camera.updateProjectionMatrix();
+  // Every visible ray meets the tabletop. The horizon never enters the frame.
+  controls.maxPolarAngle=Math.PI/2-THREE.MathUtils.degToRad(camera.fov)/2-.10;controls.update();
 }

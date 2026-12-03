@@ -88,7 +88,9 @@ ceiling to `1.5`; desktop retains the `1.7` ceiling.
 The camera starts near the 7 cm character and uses a 36-degree base framing.
 The field of view widens for a narrow aspect ratio, the mobile view is shifted
 slightly downward, and the orbit polar limit is recomputed so the horizon does
-not enter the tabletop composition.
+not enter the tabletop composition. The big fat fish uses a lower limit that
+stops where the fogged floor would enter the frame
+([Big fat fish](big-fat-fish.md)).
 
 ## Scene and lighting
 

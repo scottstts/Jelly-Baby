@@ -17,6 +17,7 @@
   <label>blink <input id="blink" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label>laugh <input id="laugh" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label>cry <input id="sob" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <label>angry <input id="angry" type="range" min="0" max="1" step="0.01" value="0"></label>
   <label><input id="live" type="checkbox"> animate</label>
 </nav>
 <img src="../refs/big-fat-fish-ref.webp" alt="reference">
@@ -39,28 +40,34 @@ scene.add(new THREE.HemisphereLight('#ffffff','#b9b2a8',2.2));
 const sun=new THREE.DirectionalLight('#ffffff',1.6);sun.position.set(.4,1,1.2);scene.add(sun);
 const model=await loadFishModel();
 const body=new SoftBody(buildMeshCage(model,.0075));
-const fish=new Fish(body,model.map);scene.add(fish.group);
+const fish=new Fish(body,model.map,model.tailPivot);scene.add(fish.group);
+// ?tail shows the tail's sway weight (black: rigid, white: full swing).
+if(query.has('tail')){const {attribute,vec3}=await import('three/tsl');fish.mesh.material.colorNode=vec3(attribute('tailWeight','float'));fish.mesh.material.needsUpdate=true;}
 const input=id=>document.querySelector('#'+id);
 // Overlay mode for matching against the reference: ?overlay=.5&rw=<css px width>&rx=<left>&ry=<top>
-// and a camera placed by ?yaw=&pitch=&dist=&ty=&fov= (degrees, metres).
+// and a camera placed by ?yaw=&pitch=&dist=&tx=&ty=&fov= (degrees, metres).
 const number=(name,fallback)=>query.has(name)?Number(query.get(name)):fallback;
-const yaw=number('yaw',0)*Math.PI/180,pitch=number('pitch',0)*Math.PI/180,dist=number('dist',.34),ty=number('ty',.044);
-camera.fov=number('fov',20);controls.target.set(0,ty,0);
-camera.position.set(Math.sin(yaw)*Math.cos(pitch)*dist,ty+Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);
+const yaw=number('yaw',0)*Math.PI/180,pitch=number('pitch',0)*Math.PI/180,dist=number('dist',.34),ty=number('ty',.044),tx=number('tx',0);
+camera.fov=number('fov',20);controls.target.set(tx,ty,0);
+camera.position.set(tx+Math.sin(yaw)*Math.cos(pitch)*dist,ty+Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);
 if(query.has('overlay')){
   const ref=document.querySelector('img');
   Object.assign(ref.style,{right:'auto',bottom:'auto',borderRadius:'0',boxShadow:'none',pointerEvents:'none',opacity:query.get('overlay'),
     width:number('rw',600)+'px',left:number('rx',0)+'px',top:number('ry',0)+'px'});
+  // ?roll=4.2 levels the reference's rolled head about the midpoint between its eyes.
+  if(query.has('roll')){const s=number('rw',600)/1024;Object.assign(ref.style,{transformOrigin:`${459.5*s}px ${460.25*s}px`,transform:`rotate(${number('roll',0)}deg)`});}
   document.querySelector('nav').style.display=query.has('nav')?'':'none';
 }
 if(query.has('noref'))document.querySelector('img').style.display='none';
-for(const id of ['blink','laugh','sob'])if(query.has(id))input(id).value=query.get(id);
+for(const id of ['blink','laugh','sob','angry'])if(query.has(id))input(id).value=query.get(id);
+// ?ref=<path> overlays another reference, e.g. ../refs/big-fat-fish-angry-ref.webp.
+if(query.has('ref'))document.querySelector('img').src=query.get('ref');
 function resize(){const w=innerWidth,h=innerHeight;renderer.setDrawingBufferSize(w,h,Math.min(devicePixelRatio,2));camera.aspect=w/h;camera.updateProjectionMatrix();}
 addEventListener('resize',resize);resize();
 await renderer.init();
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{
-  fish.pose({blink:+input('blink').value,laugh:+input('laugh').value,sob:+input('sob').value,time:input('live').checked?clock.getElapsedTime():0});
+  fish.pose({blink:+input('blink').value,laugh:+input('laugh').value,sob:+input('sob').value,angry:+input('angry').value,time:input('live').checked?clock.getElapsedTime():0});
   controls.update();renderer.render(scene,camera);
 });
 </script>
