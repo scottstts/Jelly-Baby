@@ -50,26 +50,50 @@ kbd{font:9px/1 ui-sans-serif,sans-serif;display:inline-grid;place-items:center;w
 .jump{width:76px;height:76px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.jump svg{width:27px;height:27px}.jump span{font-size:10px;letter-spacing:.04em}
 .touch-controls button.held{background:#b8cf8db3;transform:scale(.96)}
 .touch-controls .joystick.held{background:#f7f3e74d!important;transform:none}
-#loading{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#eee7d9;transition:opacity .7s ease,visibility .7s;pointer-events:all}
+#loading{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));background:radial-gradient(120% 90% at 50% 40%,#f6f1e6 0,#eee7d9 52%,#e5dac7 100%);transition:opacity .7s ease,visibility .7s;pointer-events:all;user-select:none;-webkit-user-select:none}
 #loading.hidden{opacity:0;visibility:hidden;pointer-events:none}
-.loading-card{text-align:center;width:min(440px,85vw)}
-.jelly-mark{width:29px;height:34px;border-radius:48% 48% 35% 35%;background:radial-gradient(ellipse at 30% 20%,#e6f4b5 0,#a6c966 50%,#7d9b42 100%);box-shadow:inset -3px -3px 8px #57752f20,0 9px 15px #68823c14;margin:0 auto 25px;animation:breathe 1.6s ease-in-out infinite;transform-origin:center bottom}
+#loading.hidden .jelly-mark,#loading.hidden #enter,#loading.hidden #load-bar span{animation-play-state:paused}
+#loading.ready{cursor:pointer}
 h2{font:italic 39px Georgia,serif;letter-spacing:-1.6px;font-weight:400;margin:0 0 14px}
-#load-message{font-size:11px;color:#6d725f;letter-spacing:.03em}
-#load-bar{position:relative;width:168px;height:3px;margin:20px auto 0;border-radius:3px;background:#5266321f;overflow:hidden}
+.loading-card{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(340px,100%)}
+.jelly-mark{width:31px;height:36px;border-radius:48% 48% 35% 35%;background:radial-gradient(ellipse at 30% 20%,#e6f4b5 0,#a6c966 50%,#7d9b42 100%);box-shadow:inset -3px -3px 8px #57752f20,0 10px 16px #68823c18;margin:0 0 26px;animation:breathe 1.6s ease-in-out infinite;transform-origin:center bottom}
+.loading-eyebrow{margin:0;text-transform:uppercase;letter-spacing:.22em;font-size:9px;font-weight:550;opacity:.6}
+#loading .loading-title{font:italic 400 48px/.95 Georgia,"Times New Roman",serif;letter-spacing:-2.4px;margin:12px 0 38px}
+.loading-title span{color:#799342}
+.loading-action{display:grid;width:100%;min-height:48px;align-items:center;justify-items:center}
+.loading-action>*{grid-area:1/1}
+.loading-progress{width:100%}
+#load-bar{position:relative;width:100%;height:4px;border-radius:4px;background:#5266321f;overflow:hidden}
 #load-bar[hidden]{display:none}
-#load-bar span{position:absolute;inset:0 auto 0 0;width:0;border-radius:3px;background:#7d9b42;transition:width .45s ease}
+#load-bar span{position:absolute;inset:0 auto 0 0;width:0;border-radius:4px;background:#7d9b42;transition:width .45s ease}
 #load-bar.indeterminate span{width:38%;transition:none;animation:load-sweep 1.25s ease-in-out infinite}
 @keyframes load-sweep{0%{transform:translateX(-105%)}100%{transform:translateX(270%)}}
-#fatal{font:10px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;text-align:left;background:#fff5;border-radius:10px;padding:17px;margin:24px 0;color:#715445}
+.loading-status{display:flex;justify-content:space-between;gap:16px;margin:12px 0 0;font-size:11px;letter-spacing:.03em;color:#6d725f;font-variant-numeric:tabular-nums}
+.loading-status:has(#load-percent:empty){justify-content:center}
+#load-message{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#enter{min-height:48px;padding:0 34px;border:0;border-radius:999px;background:#526632;color:#f8f7ec;font-size:11px;font-weight:550;letter-spacing:.18em;text-transform:uppercase;box-shadow:0 8px 22px #52663233;touch-action:manipulation;opacity:0;visibility:hidden;transform:translateY(6px);transition:background .2s}
+#enter:hover{background:#5e7539}
+/* Only the boot-to-ready swap animates; a reused card (travel, fish) drops the button at once. */
+#loading.ready .loading-progress{opacity:0;visibility:hidden;transition:opacity .35s ease,visibility .35s}
+#loading.ready #enter{opacity:1;visibility:visible;transform:none;transition:opacity .45s ease .1s,transform .45s ease .1s,visibility .45s .1s,background .2s;animation:enter-glow 2.4s ease-in-out .6s infinite}
+@keyframes enter-glow{0%,100%{box-shadow:0 8px 22px #52663233,0 0 0 0 #7d9b4240}50%{box-shadow:0 8px 22px #52663233,0 0 0 9px #7d9b4200}}
+.loading-foot{position:absolute;left:0;right:0;text-align:center;bottom:max(26px,calc(env(safe-area-inset-bottom) + 16px));margin:0;font-size:10px;letter-spacing:.08em;color:#6d725f;opacity:.7;transition:opacity .35s}
+#fatal{width:100%;font:10px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto;text-align:left;background:#fff5;border-radius:10px;padding:17px;margin:24px 0;color:#715445;user-select:text;-webkit-user-select:text}
+#fatal[hidden],#retry[hidden]{display:none}
 #retry{background:#526632;color:#f8f7ec;border:0;padding:11px 23px;border-radius:30px;font-size:11px}
 .failed .jelly-mark{animation:none;background:#b7ac91}
+.failed #enter,.failed .loading-foot{display:none}
+.failed .loading-title{margin-bottom:24px}
+.failed .loading-status{justify-content:center}
+.failed #load-message{white-space:normal}
+@media(max-width:420px){#loading .loading-title{font-size:40px;letter-spacing:-2px;margin-bottom:32px}}
+@media(max-height:480px){.jelly-mark{width:26px;height:30px;margin-bottom:14px}#loading .loading-title{font-size:32px;letter-spacing:-1.6px;margin:8px 0 20px}.loading-eyebrow{font-size:8px}.loading-foot{display:none}#fatal{max-height:28vh;margin:14px 0}}
 @keyframes breathe{0%,100%{transform:scale(1.05,.93)}50%{transform:scale(.96,1.04)}}
 @media(pointer:coarse),(max-width:700px){.touch-controls{display:flex}.desktop-hints,.specimen{display:none}.masthead{top:max(25px,env(safe-area-inset-top));left:24px}h1{font-size:35px;letter-spacing:-2px}.eyebrow{font-size:7px}.actions{top:max(24px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));gap:6px}.icon-button{width:38px;height:38px}.flavor-menu{top:calc(100% + 8px);max-width:calc(100vw - 28px);padding:5px;gap:2px;border-radius:14px}.flavor-option{min-height:36px;padding:6px;border-radius:9px}}
 @media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.flavor-menu{top:calc(100% + 6px);max-width:calc(100vw - 24px);padding:4px;border-radius:12px}.flavor-option{min-height:32px;padding:5px 6px;font-size:9px;gap:6px}.flavor-option-swatch{width:11px;height:11px}}
 @media(max-width:220px){.flavor-menu{grid-template-columns:minmax(0,1fr);width:min(170px,calc(100vw - 24px))}.flavor-option{min-width:0}.flavor-option>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}}
 @media(max-height:480px) and (pointer:coarse){.masthead{top:16px}h1{font-size:29px;margin-top:7px}.eyebrow{display:none}.touch-controls{bottom:15px}.joystick{width:92px;height:92px}.joystick-track{inset:11px}.joystick-knob{width:40px;height:40px}.jump{width:65px;height:65px}}
-@media(prefers-reduced-motion:reduce){#load-bar span{transition:none}#load-bar.indeterminate span{animation:none;width:100%;opacity:.45}.jelly-mark{animation:none}#loading,.icon-button{transition:none}}
+@media(prefers-reduced-motion:reduce){#load-bar span{transition:none}#load-bar.indeterminate span{animation:none;width:100%;opacity:.45}.jelly-mark,#loading.ready #enter{animation:none}#loading,.loading-progress,#enter,.icon-button{transition:none}}
 
 /* Night-only overrides leave the established day palette intact. */
 #lighting-mode .night-icon,.night-mode #lighting-mode .day-icon{display:none}

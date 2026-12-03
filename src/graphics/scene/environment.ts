@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { NIGHT_ENVIRONMENT } from './night-environment.generated.ts';
 import { STUDIO_ENVIRONMENT } from './studio-environment.generated.ts';
+import { assetBuffer, type AssetPath } from '../../asset-pack/source.ts';
 
 
 type BakedEnvironmentMetadata={
@@ -13,10 +14,8 @@ type BakedEnvironmentMetadata={
   readonly irradiance:number;
 };
 
-async function loadBakedEnvironment(url:URL,metadata:BakedEnvironmentMetadata,label:string) {
-  const response=await fetch(url);
-  if(!response.ok)throw new Error(`Could not load the ${label} environment (${response.status})`);
-  const bytes=await response.arrayBuffer(),expected=metadata.width*metadata.height*4*2;
+async function loadBakedEnvironment(path:AssetPath,metadata:BakedEnvironmentMetadata,label:string) {
+  const bytes=await assetBuffer(path),expected=metadata.width*metadata.height*4*2;
   if(bytes.byteLength!==expected)throw new Error(`${label} environment has ${bytes.byteLength} bytes; expected ${expected}`);
   const source=new THREE.DataTexture(new Uint16Array(bytes),metadata.width,metadata.height,THREE.RGBAFormat,THREE.HalfFloatType);
   source.minFilter=source.magFilter=THREE.LinearFilter;source.generateMipmaps=false;source.flipY=false;source.needsUpdate=true;
@@ -33,10 +32,7 @@ async function loadBakedEnvironment(url:URL,metadata:BakedEnvironmentMetadata,la
 
 export async function loadEnvironment(renderer:THREE.WebGPURenderer,scene:THREE.Scene,night=false) {
   const metadata=night?NIGHT_ENVIRONMENT:STUDIO_ENVIRONMENT;
-  const url=night
-    ? new URL('../../assets/night.rgba16f',import.meta.url)
-    : new URL('../../assets/bg_room_studio.rgba16f',import.meta.url);
-  const {source,lighting}=await loadBakedEnvironment(url,metadata,night?'night':'studio');
+  const {source,lighting}=await loadBakedEnvironment(night?'night.rgba16f':'bg_room_studio.rgba16f',metadata,night?'night':'studio');
   source.mapping=THREE.EquirectangularReflectionMapping;
   source.colorSpace=THREE.LinearSRGBColorSpace;
   const intensity=night?.45:.9;

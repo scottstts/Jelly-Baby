@@ -217,7 +217,6 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   // Fence first-frame GPU work so validation/OOM cannot masquerade as a successful boot.
   const backend=renderer.backend as unknown as {device:GPUDevice};
   await backend.device.queue.onSubmittedWorkDone();
-  lastTime=performance.now();
   const frame=(time:number)=>{
     if(disposed)return;
     try {
@@ -259,7 +258,15 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
       present(body.center);
     }catch(error){fail(error);}
   };
-  await renderer.setAnimationLoop(frame);
+  // The loop starts only once the player enters: a ready-but-unentered game
+  // neither simulates nor renders behind the entry screen.
+  let started=false;
+  const start=async()=>{
+    if(started||disposed)return;started=true;
+    input.clear();physicsClock.reset();void sound.unlock().catch(()=>{});
+    lastTime=performance.now();
+    await renderer.setAnimationLoop(frame);
+  };
   const dispose=()=>{
     if(disposed)return;disposed=true;
     lightingMode.dispose();characters.dispose();void renderer.setAnimationLoop(null);input.dispose();sound.dispose();transport.dispose();resizeObserver.disconnect();cancelAnimationFrame(resizeFrame);
@@ -267,5 +274,5 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   };
   window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
   if(import.meta.hot)import.meta.hot.dispose(dispose);
-  return {stop:()=>{disposed=true;characters.dispose();worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
+  return {start,stop:()=>{disposed=true;characters.dispose();worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
 }

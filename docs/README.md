@@ -37,6 +37,8 @@ portal-linked play worlds, and a deliberately measured optical treatment.
   responsive presentation.
 - [Spatial audio](spatial-audio.md) — camera-relative emitters, distance and
   direction cues, and the reference-fitted procedural grass steps.
+- [Asset pack](asset-pack.md) — CDN pack vs repository sources, fallback
+  contract, range ordering, and the change workflow.
 - [Assets and verification](assets-and-verification.md) — generated model
   data, build scripts, test coverage, benchmarks, and operational commands.
 - [Source structure](source-structure.md) — the application, shared facility,

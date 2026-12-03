@@ -37,7 +37,9 @@ operates on.
 
 ## Startup sequence
 
-`src/main.ts` writes the static interface immediately. It then dynamically
+`src/main.ts` first starts the startup asset transfer (`prefetchAssets`; a pack
+range in deployed builds, see [Asset pack](asset-pack.md)) and writes the static
+interface. It then dynamically
 imports the runtime and passes two callbacks into `startGame`: a stage reporter
 for the loading message and a terminal failure handler. Window-level `error`
 and `unhandledrejection` listeners feed the same handler, so a failure outside a
@@ -45,7 +47,7 @@ local `try` block still reaches the visible error card.
 
 `startGame` performs the following work in order:
 
-1. Vite injects a module preload for the runtime (the transformed source URL in development and the emitted hashed JavaScript chunk in production), while `index.html` preloads both generated RGBA16F environments, the jelly binary + manifest, and three wood maps. This lets transfer overlap WebGPU startup without publishing raw TypeScript. The authored day/night EXRs are development inputs rather than browser decode costs.
+1. Vite injects a module preload for the runtime (the transformed source URL in development and the emitted hashed JavaScript chunk in production). In development `index.html` preloads both generated RGBA16F environments, the jelly binary + manifest, and three wood maps; production builds strip those and stream the same set as one asset-pack range started by `main.ts`. Either way transfer overlaps WebGPU startup without publishing raw TypeScript. The authored day/night EXRs are development inputs rather than browser decode costs.
 2. Create and initialize the WebGPU renderer, append its canvas to `#viewport`,
    and construct `JellySound` early so the first user gesture can unlock Web
    Audio while the rest of the scene loads.
@@ -67,7 +69,12 @@ local `try` block still reaches the visible error card.
    the normal camera projection path, while the startup camera does not see the
    rear bed/dressing-table area. Render once and wait for
    `queue.onSubmittedWorkDone()` before declaring startup complete.
-8. Start the renderer animation loop and hide the loading card.
+8. Return `{start, stop}` without starting the loop. `main.ts` shows the enter
+   button, and only the player's click, tap, Enter or Space calls `start()`. That
+   clears input, unlocks audio inside the gesture, and starts the animation loop,
+   so a ready game neither simulates nor renders behind the card. The wait for
+   entry and the start are part of the same observed chain, and a failure while
+   waiting still reaches the error card.
 
 The first-frame fence matters: compilation or submission errors must not be
 mistaken for a successful boot merely because a canvas exists.

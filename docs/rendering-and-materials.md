@@ -156,8 +156,9 @@ reach the existing fatal UI.
 - `wood_normal.png` for micro-relief; and
 - `wood_roughness.jpg` for roughness.
 
-Mutually exclusive HTML preloads use the same startup-locked platform decision
-as the texture loader, so only the selected base image is requested. All maps
+Mutually exclusive development HTML preloads and the startup asset-pack range
+use the same startup-locked platform decision as the texture loader, so only the
+selected base image is requested. All maps
 repeat and use anisotropy 8. The world-space UV scale repeats the wood
 every 2.5 metres. The table is a 200 m plane placed just below the simulation
 floor so its visible surface meets the contact and receiver conventions.

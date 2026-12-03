@@ -27,9 +27,18 @@ does not trigger the post-release chuckle; see
 
 - the full-screen WebGPU viewport;
 - the masthead and “a small, soft world” label;
-- a thin progress bar on the loading card: boot stages have a known order and
-  fill it; world travel and the first character switch report one stage of
-  unknown length and sweep instead ([`loading-bar.ts`](../src/app/loading-bar.ts));
+- the loading card ([`loading-screen.ts`](../src/app/loading-screen.ts)), with the
+  wordmark, a progress bar, the stage message and a percentage. During boot the bar
+  only moves forward. It takes the larger of the stage fraction and startup
+  download bytes (mapped to 4–56%), so the long transfer visibly advances
+  between stages. World travel and the first character switch report stages of
+  unknown length and sweep instead, with no percentage. When boot finishes,
+  the bar cross-fades into a “click/tap to enter” button (wording from the
+  startup-locked platform). Clicking anywhere on the card, or pressing
+  Enter or Space, enters. While it waits, a capture-phase key listener keeps
+  keys from reaching the game. Only the boot-to-ready swap is animated: a
+  reused card drops the button at once, and the card's animations pause while
+  it is hidden;
 - sound, reset, flavor, character, and day/night buttons (the flavor picker is
   hidden while the [big fat fish](big-fat-fish.md) is out);
 - desktop keyboard/mouse hints;

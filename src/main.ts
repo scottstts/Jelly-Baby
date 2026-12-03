@@ -1,7 +1,15 @@
 import './style.css';
 import { flavorPickerMarkup } from './app/flavor-picker.ts';
 import { characterSwitchMarkup } from './app/character-switch.ts';
-import { LoadingBar, loadingBarMarkup } from './app/loading-bar.ts';
+import { LoadingScreen, loadingScreenMarkup } from './app/loading-screen.ts';
+import { startupPlatformProfile } from './app/platform-profile.ts';
+import { assetProgress, onAssetProgress, prefetchAssets } from './asset-pack/source.ts';
+import { startupAssetPaths } from './asset-pack/startup.ts';
+
+// Start the startup asset transfer before the runtime module graph and WebGPU,
+// so downloads overlap the rest of boot.
+const mobile=startupPlatformProfile().mobile,startupAssets=startupAssetPaths(mobile);
+prefetchAssets(startupAssets);
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
   <main id="viewport" aria-label="Jelly baby playground"></main>
@@ -32,33 +40,32 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML=`
     </button>
     <button class="jump" data-control="Space" aria-label="Jump"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 21V6m-6 6 6-6 6 6M6 24h16"/></svg><span>hop</span></button>
   </div>
-  <section id="loading" role="status" aria-live="polite"><div class="loading-card"><div class="jelly-mark"></div><h2>A little life.</h2><p id="load-message">Warming up the world</p>${loadingBarMarkup()}<pre id="fatal" hidden></pre><button id="retry" hidden>Try again</button></div></section>
+  ${loadingScreenMarkup(mobile)}
 `;
 
-let stage='Loading the game',failed=false,game:{stop:()=>void}|undefined;
-const loadingBar=new LoadingBar(stage);
+let stage='Loading the game',failed=false,game:{start:()=>Promise<void>;stop:()=>void}|undefined;
+const loading=new LoadingScreen(stage);
+const stopDownloadProgress=onAssetProgress(()=>loading.download(assetProgress(startupAssets)));
 function fail(reason:unknown) {
-  if(failed)return;failed=true;game?.stop();loadingBar.hide();
+  if(failed)return;failed=true;game?.stop();stopDownloadProgress();
   const error=reason instanceof Error?reason:new Error(String(reason));
-  document.querySelector('#loading')!.classList.remove('hidden');
-  document.querySelector('#loading')!.classList.add('failed');
-  document.querySelector('h2')!.textContent='A little hiccup.';
-  document.querySelector('#load-message')!.textContent='The game couldn’t start. Details below.';
-  const fatal=document.querySelector<HTMLPreElement>('#fatal')!;fatal.hidden=false;
-  fatal.textContent=`${stage}\n${error.message}\n\nViewport: ${innerWidth} × ${innerHeight} · DPR ${devicePixelRatio}\n${navigator.userAgent}`;
-  document.querySelector<HTMLButtonElement>('#retry')!.hidden=false;
+  loading.fail(`${stage}\n${error.message}\n\nViewport: ${innerWidth} × ${innerHeight} · DPR ${devicePixelRatio}\n${navigator.userAgent}`);
   console.error(`[Jelly Baby / ${stage}]`,error);
 }
 window.addEventListener('error',event=>fail(event.error||event.message));
 window.addEventListener('unhandledrejection',event=>fail(event.reason));
-document.querySelector('#retry')!.addEventListener('click',()=>location.reload());
 
-// One observed chain covers imports, initialization, compilation, warmup and first render.
+// One observed chain covers imports, initialization, compilation, warmup,
+// first render, the wait for the player to enter, and starting the loop.
 void import('./app/runtime.ts').then(({startGame})=>startGame(message=>{
   if(failed)throw new Error('Startup aborted after a GPU failure');
-  stage=message;document.querySelector('#load-message')!.textContent=message;loadingBar.show(message);
-},fail)).then(started=>{
-  game=started;
+  stage=message;loading.stage(message);
+},fail)).then(async started=>{
+  game=started;stopDownloadProgress();
   if(failed){game.stop();return;}
-  stage='Playing';loadingBar.show(stage);document.querySelector('#loading')!.classList.add('hidden');
+  stage='Ready';await loading.ready();
+  if(failed)return;
+  stage='Starting the loop';await game.start();
+  if(failed)return;
+  stage='Playing';loading.hide();
 }).catch(fail);

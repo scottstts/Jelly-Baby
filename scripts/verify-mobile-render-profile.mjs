@@ -7,7 +7,7 @@ import { RefractiveLightField } from '../src/graphics/optics/refractive-light.js
 import { OpticalTransportCadence } from '../src/graphics/optics/transport.ts';
 import { LocalReflectionProbe } from '../src/graphics/scene/local-reflections.ts';
 import { drawingBufferDpr } from '../src/graphics/scene/renderer.ts';
-import { tableTextureURLs } from '../src/graphics/scene/table.ts';
+import { tableTexturePaths } from '../src/asset-pack/startup.ts';
 import { loadModel } from './load-model.mjs';
 
 const desktop=platformProfile(false),mobile=platformProfile(true);
@@ -16,7 +16,7 @@ assert.deepEqual(mobile,{mobile:true,maxDpr:1.5,reflectionFacesPerFrame:2,bloomR
 assert.equal(desktop.surfaceShadowSize,SURFACE_SHADOW_SIZE);
 assert.equal(mobile.surfaceShadowSize,MOBILE_SURFACE_SHADOW_SIZE);
 
-const desktopWood=tableTextureURLs(false)[0],mobileWood=tableTextureURLs(true)[0];
+const desktopWood=tableTexturePaths(false)[0],mobileWood=tableTexturePaths(true)[0];
 assert.match(desktopWood,/wood_base\.jpg$/);assert.doesNotMatch(desktopWood,/wood_base_4k/);
 assert.match(mobileWood,/wood_base_4k\.jpg$/);assert.notEqual(desktopWood,mobileWood);
 const html=readFileSync('index.html','utf8');

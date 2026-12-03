@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage } from 'three/webgpu';
+import { assetBuffer } from '../asset-pack/source.ts';
 
 export interface ModelManifest {
   sourceHash:string;
@@ -40,10 +41,6 @@ export function parseBabyCage(buffer:ArrayBuffer,manifest:ModelManifest) {
 }
 
 export async function loadBabyCage() {
-  const [binary,metadata]=await Promise.all([
-    fetch(new URL('../assets/model/jelly-baby.bin',import.meta.url)),
-    fetch(new URL('../assets/model/jelly-baby.json',import.meta.url)),
-  ]);
-  if(!binary.ok||!metadata.ok)throw new Error('Could not load the reference jelly mesh');
-  return parseBabyCage(await binary.arrayBuffer(),await metadata.json() as ModelManifest);
+  const [binary,metadata]=await Promise.all([assetBuffer('model/jelly-baby.bin'),assetBuffer('model/jelly-baby.json')]);
+  return parseBabyCage(binary,JSON.parse(new TextDecoder().decode(metadata)) as ModelManifest);
 }

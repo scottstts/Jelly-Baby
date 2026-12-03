@@ -3,20 +3,14 @@ import { texture, positionWorld, vec2, normalMap, uniform } from 'three/tsl';
 import type { RefractiveLightField } from '../optics/refractive-light.js';
 import type { CausticReceivers } from '../optics/caustic-receivers.ts';
 import type { FacilityShadows } from '../../facilities/shadows.ts';
+import { withAssetURL } from '../../asset-pack/source.ts';
+import { tableTexturePaths } from '../../asset-pack/startup.ts';
 
 export type TableTextures={base:THREE.Texture;normal:THREE.Texture;roughness:THREE.Texture};
 
-export function tableTextureURLs(mobile=false) {
-  const desktopBase=new URL('../../assets/wood_texture/wood_base.jpg',import.meta.url).href;
-  const mobileBase=new URL('../../assets/wood_texture/wood_base_4k.jpg',import.meta.url).href;
-  return [mobile?mobileBase:desktopBase,new URL('../../assets/wood_texture/wood_normal.png',import.meta.url).href,
-    new URL('../../assets/wood_texture/wood_roughness.jpg',import.meta.url).href];
-}
-
 export async function loadTableTextures(mobile=false):Promise<TableTextures> {
   const loader=new THREE.TextureLoader();
-  const urls=tableTextureURLs(mobile);
-  const [base,normal,roughness]=await Promise.all(urls.map(url=>loader.loadAsync(url)));
+  const [base,normal,roughness]=await Promise.all(tableTexturePaths(mobile).map(path=>withAssetURL(path,url=>loader.loadAsync(url))));
   base.colorSpace=THREE.SRGBColorSpace;
   for(const t of [base,normal,roughness]) {t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;}
   return {base,normal,roughness};

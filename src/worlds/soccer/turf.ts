@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type Node from 'three/src/nodes/core/Node.js';
+import { withAssetURL, type AssetPath } from '../../asset-pack/source.ts';
 import { abs, add, bumpMap, float, max, mix, mul, normalLocal, normalMap, normalize, positionLocal, sin, texture, vec2, vec3 } from 'three/tsl';
 
 export const GRASS_TILE_METERS=.16;
@@ -11,11 +12,11 @@ export type GrassTextureSet={
   displacement:THREE.Texture;
 };
 
-const grassTextureURLs=[
-  new URL('../../assets/grass_texture/grass_base.jpg',import.meta.url).href,
-  new URL('../../assets/grass_texture/grass_normal.jpg',import.meta.url).href,
-  new URL('../../assets/grass_texture/grass_roughness.jpg',import.meta.url).href,
-  new URL('../../assets/grass_texture/grass_displacement.jpg',import.meta.url).href,
+const grassTexturePaths:readonly AssetPath[]=[
+  'grass_texture/grass_base.jpg',
+  'grass_texture/grass_normal.jpg',
+  'grass_texture/grass_roughness.jpg',
+  'grass_texture/grass_displacement.jpg',
 ];
 
 function configureGrassTexture(map:THREE.Texture,colorSpace:THREE.ColorSpace=THREE.NoColorSpace) {
@@ -28,7 +29,7 @@ function configureGrassTexture(map:THREE.Texture,colorSpace:THREE.ColorSpace=THR
 export async function loadGrassTextures():Promise<GrassTextureSet> {
   if(typeof document==='undefined'||typeof Image==='undefined'||typeof document.createElementNS!=='function')return createFallbackGrassTextures();
   const loader=new THREE.TextureLoader();
-  const [base,normal,roughness,displacement]=await Promise.all(grassTextureURLs.map(url=>loader.loadAsync(url)));
+  const [base,normal,roughness,displacement]=await Promise.all(grassTexturePaths.map(path=>withAssetURL(path,url=>loader.loadAsync(url))));
   configureGrassTexture(base,THREE.SRGBColorSpace);
   configureGrassTexture(normal);configureGrassTexture(roughness);configureGrassTexture(displacement);
   return {base,normal,roughness,displacement};

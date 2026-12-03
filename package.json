@@ -10,6 +10,7 @@
     "build:model": "node scripts/build-model.mjs",
     "build:environment": "node --experimental-strip-types scripts/build-studio-environment.mjs",
     "build:kernel": "node scripts/build-kernel.mjs",
+    "pack:assets": "node scripts/pack-assets.mjs",
     "test": "node scripts/test-suite.mjs",
     "test:physics": "node --experimental-strip-types scripts/verify-physics.mjs",
     "test:swing": "node --experimental-strip-types scripts/verify-swing.mjs",

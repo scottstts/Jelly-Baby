@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { tailRig } from './tail.ts';
+import { assetBuffer } from '../../../asset-pack/source.ts';
 
 /** Standing height in metres. The authored model is one unit tall. */
 export const FISH_HEIGHT=.08;
@@ -9,7 +10,7 @@ export type FishModel=Awaited<ReturnType<typeof loadFishModel>>;
 
 /** The one authored GLB: mesh, texture, five-bone rig and its walk/jump clips. */
 export async function loadFishModel() {
-  const gltf=await new GLTFLoader().loadAsync(new URL('../../../assets/model/big-fat-fish.glb',import.meta.url).href);
+  const gltf=await new GLTFLoader().parseAsync(await assetBuffer('model/big-fat-fish.glb'),'');
   let skinned:THREE.SkinnedMesh|undefined;
   gltf.scene.traverse(object=>{if(object instanceof THREE.SkinnedMesh)skinned=object;});
   if(!skinned)throw new Error('The big fat fish model has no skinned mesh');

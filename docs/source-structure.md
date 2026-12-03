@@ -7,6 +7,7 @@ scenery, and facilities that only make sense inside that world.
 ```text
 src/
 ├── app/                         Application orchestration and presentation input
+├── asset-pack/                  Asset source (CDN pack or repository), generated pack manifest, startup set
 ├── facilities/                  Shared facility contract, collision, sound, shadows, portals
 ├── graphics/
 │   ├── character/               Jelly body, face, expression, and flavor rendering

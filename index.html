@@ -11,7 +11,9 @@
     </script>
     <!-- Every item below is mandatory for the first playable frame. Discover
          them before the module graph/WebGPU initialization so transfer/decode
-         overlaps boot instead of starting only after renderer creation. -->
+         overlaps boot instead of starting only after renderer creation.
+         Development only: production builds drop these and stream the same
+         assets from the CDN asset pack (see docs/asset-pack.md). -->
     <link rel="preload" href="/src/assets/bg_room_studio.rgba16f" as="fetch" crossorigin="anonymous" />
     <link rel="preload" href="/src/assets/night.rgba16f" as="fetch" crossorigin="anonymous" />
     <link rel="preload" href="/src/assets/model/jelly-baby.bin" as="fetch" crossorigin="anonymous" />
