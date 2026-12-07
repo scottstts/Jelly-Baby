@@ -6,6 +6,7 @@ import { RefractiveLightField } from '../graphics/optics/refractive-light.js';
 import { CausticReceivers } from '../graphics/optics/caustic-receivers.ts';
 import { Baby, ABSORPTION } from '../graphics/character/baby.ts';
 import { loadEnvironment } from '../graphics/scene/environment.ts';
+import { setStrandLighting } from '../graphics/hats/kit/strand-lighting.ts';
 import { loadTableTextures, makeTable } from '../graphics/scene/table.ts';
 import { Locomotion } from './locomotion.ts';
 import { Input } from './input.ts';
@@ -121,6 +122,7 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
     localReflections.captureNow(renderer,body.center);
   };
   let light=environment;
+  setStrandLighting(light);
   // Everything derived from the light that only the jelly baby and its worlds use.
   const refreshJellyLighting=async(signal?:AbortSignal)=>{
     localReflections.setEnvironment(light.reflectionTexture);baby.setReflectionMap(localReflections.texture,light.intensity);
@@ -177,7 +179,7 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
     },
   });
   const lightingMode=new LightingMode(renderer,scene,camera,environment,nightEnvironment,async(next,signal)=>{
-    light=next;
+    light=next;setStrandLighting(light);
     optics.setLightDirection(light.incoming);
     facilityShadows.setLighting(light.incoming,light.windowFraction);caustics.setLighting(light);table.setLighting(light);
     if(characters.fish){await characters.fish.refreshLighting(light.incoming);return;}

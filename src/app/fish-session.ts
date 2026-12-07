@@ -11,6 +11,8 @@ import type { RefractiveLightField } from '../graphics/optics/refractive-light.j
 import { Facilities } from '../facilities/manager.ts';
 import type { FacilityShadows } from '../facilities/shadows.ts';
 import { RiceTableFacility } from '../worlds/fish/facilities/rice-table/facility.ts';
+import { HatStandsFacility } from '../worlds/fish/facilities/hat-stands/facility.ts';
+import { buildFishHats, type HatBuild } from '../graphics/hats/catalog.ts';
 import { Locomotion } from './locomotion.ts';
 import { FishGait } from './fish-gait.ts';
 import { GrabRoughness } from './grab-roughness.ts';
@@ -46,8 +48,8 @@ export type FishHost={
 /**
  * The big fat fish as a playable character: her own soft body, force rig,
  * renderer and shadow, driven by the shared input, sound, clock and floor.
- * Her play area is the bare table plus her own props (the rice table), which
- * live under one root shown only while she plays.
+ * Her play area is the bare table plus her own props (the rice table and the hat
+ * stands), which live under one root shown only while she plays.
  */
 export class FishSession {
   readonly body:SoftBody;
@@ -60,9 +62,14 @@ export class FishSession {
   private readonly room=new Group();
   private readonly facilities:Facilities;
   private readonly rice:RiceTableFacility;
+  private readonly hats:HatStandsFacility;
   private readonly heart=new HeartPop();
-  static async load(host:FishHost) {return new FishSession(host,await loadFishModel());}
-  private constructor(host:FishHost,model:FishModel) {
+  /** Her model and the three hats (built in workers) load together behind the loading card. */
+  static async load(host:FishHost) {
+    const [model,hats]=await Promise.all([loadFishModel(),buildFishHats(host.renderer)]);
+    return new FishSession(host,model,hats);
+  }
+  private constructor(host:FishHost,model:FishModel,hats:HatBuild[]) {
     this.host=host;
     host.renderer.initTexture(model.map);
     const cage=buildMeshCage(model,CAGE_SPACING);
@@ -75,7 +82,7 @@ export class FishSession {
     this.gait=new FishGait(this.body.rest,{walk:clips.walk,jump:clips.jump});
     this.rig=new Locomotion(this.body);
     this.rig.pose=this.gait.pose;
-    this.rig.onJump=()=>this.gait.jump();
+    this.rig.onJump=()=>{this.gait.jump();this.hats.jump();};
     this.rig.onContact=(speed,foot)=>host.sound.contact(speed,foot);
     this.fish=new Fish(this.body,model.map,model.tailPivot);
     this.fish.group.visible=false;host.scene.add(this.fish.group);
@@ -85,7 +92,8 @@ export class FishSession {
     this.room.name='fish-room';this.room.visible=false;host.scene.add(this.room);
     this.facilities=new Facilities(this.body);this.facilities.enabled=false;
     this.rice=new RiceTableFacility(this.room,this.body,host.facilityShadows);
-    this.facilities.add(this.rice);
+    this.hats=new HatStandsFacility(this.room,this.body,host.facilityShadows,hats);
+    this.facilities.add(this.rice);this.facilities.add(this.hats);
     // A finished mouthful sends a heart up over her head. It lives in her room, so the
     // first-visit warm-up compiles it while hidden.
     this.room.add(this.heart.mesh);
@@ -140,6 +148,7 @@ export class FishSession {
       body.updateSurface();
     }
     facilities.update();
+    this.hats.animate(dt);
     this.fish.update(dt,this.gait.inFlight,this.roughness.rough,this.rice.chewing);
     this.heart.update(dt,body.center,camera);
     this.syncPropShadows();

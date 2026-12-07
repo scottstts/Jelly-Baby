@@ -97,16 +97,17 @@ roots drop out of the fitted shadow bounds, so the jelly's worlds and her room
 never share a frame. `FishSession` updates both shadow systems every frame,
 because the jelly's loop (which normally does it) is paused while she plays.
 
-## Her room and the rice table
+## Her room, the rice table and the hat stands
 
-`src/worlds/fish/` owns her play area: `layout.ts` and
-`facilities/rice-table/` (facility + graphics, the usual feature-folder shape).
+`src/worlds/fish/` owns her play area: `layout.ts`, `facilities/rice-table/`
+(facility + graphics, the usual feature-folder shape) and `facilities/hat-stands/`.
 `FishSession` owns a separate `Facilities` manager for it. `pauseJelly` disables
 every jelly manager, so hers is enabled in `enter()` and disabled (prompt
 hidden) in `exit()`; anything else she gets should be added to that manager and
-the `fish-room` root, not to runtime.
+the `fish-room` root, not to runtime. Her hat stands mirror the rice table on her
+left; see [Fish hats](fish-hats.md).
 
-- The table is a low joiner's table in the shared swing timber, half her height
+- The rice table is a low joiner's table in the shared swing timber, half her height
   (4 cm), at her right (screen-left) so the default camera, which is turned
   toward her left, keeps it in frame. Four porcelain bowls (cobalt band,
   unglazed foot) of heaped toy-scale rice in a row. Bowls are hidden, not

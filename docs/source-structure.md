@@ -8,10 +8,11 @@ scenery, and facilities that only make sense inside that world.
 src/
 ├── app/                         Application orchestration and presentation input
 ├── asset-pack/                  Asset source (CDN pack or repository), generated pack manifest, startup set
-├── facilities/                  Shared facility contract, collision, sound, shadows, portals
+├── facilities/                  Shared facility contract, collision, sound, shadows, portals, head frame
 ├── graphics/
 │   ├── character/               Jelly body, face, expression, and flavor rendering
 │   │   └── fish/                Big fat fish model loading, material, painted face, tail sway, floor shadow
+│   ├── hats/                    Wearable hats: shared fur kit, lion and whale ports, steel bowl, catalog
 │   ├── optics/                  Refractive light field and worker transport
 │   ├── scene/                   Renderer, environment, table, compositing, warmup
 │   └── shared/                  Manufactured geometry, toy parts, shared materials
@@ -20,7 +21,7 @@ src/
 │   ├── main/facilities/         Playroom facilities: bed, swing, trampoline, wearables
 │   ├── toy-track/               Track layout, road/scenery, and tricycle facility
 │   ├── soccer/                  Stadium, ball/keeper, turf, field camera, collision and sound
-│   ├── fish/                    The big fat fish's play area: layout and rice table
+│   ├── fish/                    The big fat fish's play area: layout, rice table and hat stands
 │   ├── destination-menu.ts      Modal selection and keyboard boundary
 │   └── travel.ts                World roots, managers, loading, and portal travel
 └── main.ts                      Browser shell entry point

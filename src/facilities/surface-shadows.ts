@@ -58,7 +58,7 @@ export class SurfaceShadows {
     this.bounds.union(envelope);
     this.fitCamera();
     this.roots.add(group);
-    group.traverse(object=>{if(object instanceof THREE.Mesh)this.register(object,this.facilities,true);});
+    group.traverse(object=>{if(object instanceof THREE.Mesh&&object.userData.facilityShadow!==false)this.register(object,this.facilities,true);});
     this.facilityDirty=this.babyDirty=true;
   }
 

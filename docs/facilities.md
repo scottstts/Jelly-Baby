@@ -214,6 +214,10 @@ Each descendant mesh is represented twice in the shadow scene:
 - a red directional projection; and
 - a green contact projection with height fade near the floor.
 
+Meshes whose vertices are placed on the GPU (fur strands) cannot be drawn by the
+proxy material; mark them `userData.facilityShadow=false` and give them a
+shadow-only stand-in if their silhouette matters (see [Fish hats](fish-hats.md)).
+
 Both channels use max blending, so a cushion or bed cannot erase the legs and
 feet beneath it. A target is rerendered only when a source matrix, visibility,
 dynamic position-attribute version, or explicit dirty flag changes. This keeps

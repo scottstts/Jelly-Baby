@@ -58,10 +58,14 @@ export class FacilityShadows {
     this.target.texture.generateMipmaps=false;
     this.target.texture.minFilter=this.target.texture.magFilter=THREE.LinearFilter;
   }
-  /** Bounds must include the facility's entire motion envelope, in world metres. */
+  /**
+   * Bounds must include the facility's entire motion envelope, in world metres. Meshes
+   * marked `userData.facilityShadow=false` (GPU-positioned strands, which the proxy
+   * material cannot draw) neither cast nor receive these shadows.
+   */
   add(group:THREE.Group,envelope:THREE.Box3) {
     const sources:THREE.Mesh[]=[];
-    group.traverse(object=>{if(object instanceof THREE.Mesh)sources.push(object);});
+    group.traverse(object=>{if(object instanceof THREE.Mesh&&object.userData.facilityShadow!==false)sources.push(object);});
     this.addSources(group,envelope,sources);
   }
   private addSources(group:THREE.Group,envelope:THREE.Box3,sources:readonly THREE.Mesh[]) {

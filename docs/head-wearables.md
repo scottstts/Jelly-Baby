@@ -25,7 +25,8 @@ slot while the new one is worn. If no swap target is nearby and the grounded
 body walks away from the table, the prompt becomes `Take off <name>`.
 
 The worn transform is no longer a pure world-up anchor. Five surface bindings
-are sampled every frame: crown, front, back, left, and right. Those points form
+are sampled every frame: crown, front, back, left, and right (`HeadFrame` in
+`src/facilities/head-frame.ts`, shared with the fish's hats). Those points form
 a local jelly-head basis so the accessory follows translation, deformation, and
 full tilt when the baby is dragged or squashed. Each wearable is positioned by
 that live local frame plus a small per-item fit offset.

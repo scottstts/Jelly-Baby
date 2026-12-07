@@ -1,6 +1,7 @@
-import { Matrix4, Quaternion, Vector3 } from 'three/webgpu';
+import { Quaternion, Vector3 } from 'three/webgpu';
 import type { SoftBody } from '../../../../physics/soft-body.js';
 import { PHYS } from '../../../../physics/constants.js';
+import { HeadFrame } from '../../../../facilities/head-frame.ts';
 
 /** The dressing table's world-space footprint, in metres. */
 export const WEARABLE_TABLE={
@@ -21,8 +22,6 @@ export const HEAD_WEARABLES=[
 
 export type HeadWearableIndex=0|1|2;
 
-type HeadBinding={ids:Uint32Array;weights:Float64Array};
-
 const HOP_HEIGHT=.0065;
 const CROWN_TARGET=new Vector3(0,.07,0);
 const FRONT_TARGET=new Vector3(0,.047,.018);
@@ -33,19 +32,8 @@ const RIGHT_TARGET=new Vector3(.02,.047,0);
 /** Selection, head attachment, and the small free-flight hop of a worn item. */
 export class WearablePhysics {
   readonly body:SoftBody;
-  private readonly headBindings:{crown:HeadBinding;front:HeadBinding;back:HeadBinding;left:HeadBinding;right:HeadBinding;};
+  private readonly head:HeadFrame;
   private readonly anchor=new Vector3();
-  private readonly crown=new Vector3();
-  private readonly front=new Vector3();
-  private readonly back=new Vector3();
-  private readonly left=new Vector3();
-  private readonly right=new Vector3();
-  private readonly planeCenter=new Vector3();
-  private readonly xAxis=new Vector3();
-  private readonly yAxis=new Vector3();
-  private readonly zAxis=new Vector3();
-  private readonly crownOffset=new Vector3();
-  private readonly basis=new Matrix4();
   private hopHeight=0;
   private hopVelocity=0;
   private hopActive=false;
@@ -56,15 +44,14 @@ export class WearablePhysics {
     const positions=body.surface.positions;
     let highest=-Infinity;
     for(let i=1;i<positions.length;i+=3)highest=Math.max(highest,positions[i]);
-    const crownVertex=this.findSurfaceVertex(CROWN_TARGET,(_x,y)=>y>highest-.004,positions);
-    const frontVertex=this.findSurfaceVertex(FRONT_TARGET,(x,y,z)=>y>.038&&z>.010&&Math.abs(x)<.02,positions);
-    const backVertex=this.findSurfaceVertex(BACK_TARGET,(x,y,z)=>y>.038&&z<-.008&&Math.abs(x)<.02,positions);
-    const leftVertex=this.findSurfaceVertex(LEFT_TARGET,(x,y,z)=>y>.038&&x<-.010&&Math.abs(z)<.02,positions);
-    const rightVertex=this.findSurfaceVertex(RIGHT_TARGET,(x,y,z)=>y>.038&&x>.010&&Math.abs(z)<.02,positions);
-    this.headBindings={
-      crown:this.captureBinding(crownVertex),front:this.captureBinding(frontVertex),back:this.captureBinding(backVertex),
-      left:this.captureBinding(leftVertex),right:this.captureBinding(rightVertex),
-    };
+    const find=HeadFrame.findSurfaceVertex;
+    this.head=new HeadFrame(body,{
+      crown:find(positions,CROWN_TARGET,(_x,y)=>y>highest-.004),
+      front:find(positions,FRONT_TARGET,(x,y,z)=>y>.038&&z>.010&&Math.abs(x)<.02),
+      back:find(positions,BACK_TARGET,(x,y,z)=>y>.038&&z<-.008&&Math.abs(x)<.02),
+      left:find(positions,LEFT_TARGET,(x,y,z)=>y>.038&&x<-.010&&Math.abs(z)<.02),
+      right:find(positions,RIGHT_TARGET,(x,y,z)=>y>.038&&x>.010&&Math.abs(z)<.02),
+    });
   }
 
   get wearing() {return this.wornIndex!==null;}
@@ -138,39 +125,15 @@ export class WearablePhysics {
     if(this.hopHeight<=0&&this.hopVelocity<0)this.clearHop();
   }
 
-  headAnchor(out=this.anchor) {return this.sampleBinding(this.headBindings.crown,out);}
+  headAnchor(out=this.anchor) {return this.head.crown(out);}
 
   headPlacement(index:HeadWearableIndex,outPosition=new Vector3(),outOrientation=new Quaternion()) {
-    const wearable=HEAD_WEARABLES[index];
-    this.sampleBinding(this.headBindings.crown,this.crown);
-    this.sampleBinding(this.headBindings.front,this.front);
-    this.sampleBinding(this.headBindings.back,this.back);
-    this.sampleBinding(this.headBindings.left,this.left);
-    this.sampleBinding(this.headBindings.right,this.right);
-    this.planeCenter.copy(this.front).add(this.back).add(this.left).add(this.right).multiplyScalar(.25);
-
-    this.xAxis.copy(this.right).sub(this.left);
-    if(this.xAxis.lengthSq()<1e-10)this.xAxis.set(1,0,0); else this.xAxis.normalize();
-
-    this.zAxis.copy(this.front).sub(this.back);
-    this.zAxis.addScaledVector(this.xAxis,-this.zAxis.dot(this.xAxis));
-    if(this.zAxis.lengthSq()<1e-10)this.zAxis.set(0,0,1); else this.zAxis.normalize();
-
-    this.yAxis.crossVectors(this.zAxis,this.xAxis);
-    if(this.yAxis.lengthSq()<1e-10)this.yAxis.set(0,1,0); else this.yAxis.normalize();
-
-    this.crownOffset.copy(this.crown).sub(this.planeCenter);
-    if(this.yAxis.dot(this.crownOffset)<0) {
-      this.yAxis.negate();this.zAxis.negate();
-    }
-    this.zAxis.crossVectors(this.xAxis,this.yAxis).normalize();
-
-    this.basis.makeBasis(this.xAxis,this.yAxis,this.zAxis);
-    outOrientation.setFromRotationMatrix(this.basis);
-    outPosition.copy(this.crown)
-      .addScaledVector(this.yAxis,wearable.headLift+this.hopHeight)
-      .addScaledVector(this.zAxis,wearable.headForward)
-      .addScaledVector(this.xAxis,wearable.headSide);
+    const wearable=HEAD_WEARABLES[index],head=this.head.update();
+    outOrientation.copy(head.quaternion);
+    outPosition.copy(head.origin)
+      .addScaledVector(head.yAxis,wearable.headLift+this.hopHeight)
+      .addScaledVector(head.zAxis,wearable.headForward)
+      .addScaledVector(head.xAxis,wearable.headSide);
     return outPosition;
   }
 
@@ -183,7 +146,7 @@ export class WearablePhysics {
     this.wornIndex=null;this.clearHop();
   }
 
-  get headAnchorVertex() {return this.headBindings.crown.ids[0];}
+  get headAnchorVertex() {return this.head.crownVertex;}
 
   private clearHop() {
     this.hopHeight=0;this.hopVelocity=0;this.hopActive=false;
@@ -207,36 +170,5 @@ export class WearablePhysics {
 
   private distanceToTable() {
     return Math.hypot(this.body.center.x-WEARABLE_TABLE.x,this.body.center.z-WEARABLE_TABLE.z);
-  }
-
-  private captureBinding(vertex:number):HeadBinding {
-    if(vertex<0)throw new Error('Unable to find a head anchor for the wearable table');
-    const ids=new Uint32Array(4),weights=new Float64Array(4),offset=vertex*4;
-    for(let k=0;k<4;k++) {
-      ids[k]=this.body.surface.bindingIds[offset+k];
-      weights[k]=this.body.surface.bindingWeights[offset+k];
-    }
-    return {ids,weights};
-  }
-
-  private sampleBinding(binding:HeadBinding,out:Vector3) {
-    const x=this.body.x;
-    let px=0,py=0,pz=0;
-    for(let k=0;k<4;k++) {
-      const id=binding.ids[k],weight=binding.weights[k],offset=id*3;
-      px+=x[offset]*weight;py+=x[offset+1]*weight;pz+=x[offset+2]*weight;
-    }
-    return out.set(px,py,pz);
-  }
-
-  private findSurfaceVertex(target:Vector3,filter:(x:number,y:number,z:number)=>boolean,positions:Float32Array) {
-    let vertex=-1,best=Infinity;
-    for(let i=0;i<positions.length;i+=3) {
-      const x=positions[i],y=positions[i+1],z=positions[i+2];
-      if(!filter(x,y,z))continue;
-      const score=(x-target.x)**2+(y-target.y)**2+(z-target.z)**2;
-      if(score<best){best=score;vertex=i/3;}
-    }
-    return vertex;
   }
 }

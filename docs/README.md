@@ -32,6 +32,9 @@ portal-linked play worlds, and a deliberately measured optical treatment.
 - [Big fat fish](big-fat-fish.md) — the second, opaque character: pause-based
   switching, load-time mesh cage, clip-driven force rig, shared floor shadow,
   the painted face and eating expression, her rice table, and her default view.
+- [Fish hats](fish-hats.md) — her hat stands: the ported lion and whale plush hats
+  (fur in the hat frame, density, when fur simulates), the steel bowl, head fitting,
+  stands and shadows.
 - [Input, audio, and UI](input-audio-ui.md) — desktop and touch controls,
   picking, camera behavior, flavor selection, facial animation, sound, and
   responsive presentation.

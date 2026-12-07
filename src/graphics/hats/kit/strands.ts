@@ -1,0 +1,291 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, If, Loop, abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, diffuseColor, dot, float, fract, instanceIndex,
+  instancedArray, int, length, max, min, mix, modelViewMatrix, modelWorldMatrixInverse, normalize,
+  positionViewDirection, pow, saturate, sin, smoothstep, sqrt, step, storage, texture3D, time,
+  transformNormalToView, uniform, varying, vec3, vec4,
+} from 'three/tsl';
+import type Node from 'three/src/nodes/core/Node.js';
+import type NodeBuilder from 'three/src/nodes/core/NodeBuilder.js';
+import type { LightingModelDirectInput } from 'three/src/nodes/core/LightingModel.js';
+import type PhysicalLightingModel from 'three/src/nodes/functions/PhysicalLightingModel.js';
+import { strandLight } from './strand-lighting.ts';
+
+type Float=Node<'float'>;
+type Vec3=Node<'vec3'>;
+/** The lighting model's accumulators (three types them as untyped nodes). */
+type Reflected={directDiffuse:Vec3;directSpecular:Vec3;indirectDiffuse:Vec3};
+
+/** Strand roots from a build worker: one vec4 per strand in each array. */
+export type StrandRoots={
+  count:number;
+  /** xyz root (hat units), w strand length. */
+  root:Float32Array;
+  /** xyz skin normal, w wave phase. */
+  nrm:Float32Array;
+  /** xyz growth direction, w lock id. */
+  dir:Float32Array;
+  /** x shade, w tip-white weight. */
+  col:Float32Array;
+  /** Pompom strands: xyz pompom centre, w how much the normal bends radially. */
+  cen?:Float32Array;
+};
+
+/** A reference strand system's options (kit unit: hat units). */
+export type StrandOptions={
+  name?:string;
+  /** Points per strand. */
+  P:number;
+  width:number;tipWidth?:number;
+  /** Ribbon widening for a lower strand count (see FUR_DENSITY). */
+  widthScale?:number;
+  wave:number;waveFreq:number;droop:number;
+  rootColor:readonly [number,number,number];tipColor:readonly [number,number,number];
+  tipWhite?:readonly [number,number,number];whitePow?:number;
+  aoRoot:number;aoPow?:number;rampPow?:number;visFloor?:number;
+  spec1?:readonly [number,number];spec2?:readonly [number,number];diffSoft?:number;
+  stiffRoot?:number;stiffTip?:number;damping?:number;gravity?:number;wind?:number;
+  volumeNormal?:number;alphaCoverage?:boolean;
+  model?:THREE.Matrix4;
+  /** The hat's collision field for the strands (hat units). */
+  sdf?:{texture:THREE.Data3DTexture;min:number[];size:number[];voxel:number};
+};
+
+type StrandLighting={
+  tanView:Vec3;nrmView:Vec3;along:Float;rnd:Float;
+  spec1:readonly [number,number];spec2:readonly [number,number];shift1:number;shift2:number;specTint:number;
+  diffSoft:number;depthAtt:Float;aoNode:Float;visFloor:number;
+};
+
+/**
+ * Shared plush-hat fur: one camera-facing ribbon per strand, P points each, driven by a
+ * position-based GPU simulation. The lighting model, simulation and shading are the
+ * reference hats' kernel unchanged; three things differ for the game:
+ *
+ * - Strands live in the hat's local frame (hat units), so the hat can be scaled, carried
+ *   and reparented. The camera is brought into that frame for the ribbon facing; gravity
+ *   and inertial impulses are supplied in it by the owner (`uGravity`, `uImpulse`).
+ * - The rest pose is written by a one-off compute pass rather than a CPU loop.
+ * - The game's light is its environment; the measured window is the key light here
+ *   (see strand-lighting.ts).
+ * - `widthScale` widens every ribbon to keep the fur's coverage when the owner lowers the
+ *   strand count for the hat's on-screen size (see docs/fish-hats.md).
+ */
+class StrandLightingModel extends THREE.LightingModel {
+  private readonly p:StrandLighting;
+  constructor(params:StrandLighting) {
+    super();
+    this.p = params;
+  }
+
+  override direct(input:LightingModelDirectInput) {
+    const { lightDirection, lightColor, reflectedLight } = input as unknown as {lightDirection:Vec3;lightColor:Vec3;reflectedLight:Reflected};
+    const { tanView, nrmView, along, rnd, spec1, spec2, shift1, shift2, specTint, diffSoft, depthAtt, visFloor } = this.p;
+    const T = tanView, L = lightDirection, V = positionViewDirection, albedo = diffuseColor.rgb;
+    const TL = dot(T, L), sinTL = sqrt(saturate(float(1).sub(TL.mul(TL)))), NL = dot(nrmView, L);
+    const vis = mix(float(visFloor), float(1), smoothstep(float(-.45), float(.6), NL))
+      .mul(mix(float(.55), float(1), along).mul(float(1).sub(visFloor)).add(visFloor));
+    const diff = albedo.mul(mix(float(diffSoft), float(1), sinTL)).mul(vis).mul(depthAtt);
+    const H = normalize(L.add(V));
+    const T1 = normalize(T.add(nrmView.mul(shift1))), T2 = normalize(T.add(nrmView.mul(shift2)));
+    const th1 = dot(T1, H), th2 = dot(T2, H);
+    const s1 = pow(saturate(float(1).sub(th1.mul(th1))), float(spec1[1])).mul(spec1[0]);
+    const s2 = pow(saturate(float(1).sub(th2.mul(th2))), float(spec2[1])).mul(spec2[0]);
+    const spec = vec3(s1).add(albedo.mul(specTint).mul(s2)).mul(mix(float(.5), float(1), rnd)).mul(vis).mul(depthAtt);
+    const back = saturate(dot(V.negate(), L));
+    const trans = albedo.mul(pow(back, float(4)).mul(along).mul(.35));
+    reflectedLight.directDiffuse.addAssign(lightColor.mul(diff.add(trans)).mul(1 / Math.PI));
+    reflectedLight.directSpecular.addAssign(lightColor.mul(spec).mul(1 / Math.PI));
+  }
+
+  override indirect(builder:NodeBuilder) {
+    const { irradiance, reflectedLight } = builder.context as {irradiance:Vec3;reflectedLight:Reflected};
+    reflectedLight.indirectDiffuse.addAssign(irradiance.mul(diffuseColor.rgb).mul(this.p.aoNode).mul(strandLight.ambient).mul(1 / Math.PI));
+    // The environment's window, through the strand model as the reference's key light was.
+    const lightDirection = normalize(cameraViewMatrix.mul(vec4(strandLight.direction, 0)).xyz);
+    this.direct({ lightDirection, lightColor: strandLight.color, reflectedLight } as unknown as LightingModelDirectInput);
+  }
+}
+
+/**
+ * The reference keeps the standard material's setup (colour, normal and position stages)
+ * and swaps only its lighting model, so the override returns a model typed as the base's.
+ */
+class StrandMaterial extends THREE.MeshStandardNodeMaterial {
+  private readonly lp:StrandLighting;
+  constructor(lp:StrandLighting) {
+    super();
+    this.lp = lp;
+  }
+
+  override setupLightingModel() {return new StrandLightingModel(this.lp) as unknown as PhysicalLightingModel;}
+}
+
+/** The reference rest direction of point t along a strand (also the simulation's target). */
+function restDirection(D:Vec3, E1:Vec3, E2:Vec3, Gp:Vec3, phase:Float, t:Float, uWave:Float, uWaveFreq:Float, uDroop:Float) {
+  const ph = phase.mul(6.283).add(t.mul(uWaveFreq)), w = uWave.mul(t);
+  return normalize(D.add(E1.mul(cos(ph)).add(E2.mul(sin(ph))).mul(w)).add(Gp.mul(uDroop.mul(t).mul(t))));
+}
+
+/** Per-strand frame shared by the rest-pose pass and the simulation. */
+function strandFrame(uModel:Node<'mat4'>, rd:Node<'vec4'>, nd:Node<'vec4'>, dd:Node<'vec4'>) {
+  const root = uModel.mul(vec4(rd.xyz, 1)).xyz.toVar();
+  const N = normalize(uModel.mul(vec4(nd.xyz, 0)).xyz).toVar();
+  const D = normalize(uModel.mul(vec4(dd.xyz, 0)).xyz).toVar();
+  const up = mix(vec3(0, 1, 0), vec3(1, 0, 0), step(float(.9), abs(D.y)));
+  const E1 = normalize(cross(D, up)).toVar(), E2 = cross(D, E1).toVar();
+  const G = vec3(0, -1, 0), Gp = G.sub(D.mul(dot(G, D))).toVar();
+  return { root, N, D, E1, E2, Gp };
+}
+
+/** One strand system: its mesh, simulation passes and the uniforms its owner drives. */
+export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, o:StrandOptions) {
+  const S = roots.count, P = o.P;
+  const rootBuf = instancedArray(roots.root, 'vec4'), nrmBuf = instancedArray(roots.nrm, 'vec4'), dirBuf = instancedArray(roots.dir, 'vec4');
+  const posBuf = instancedArray(S * P, 'vec4'), prevBuf = instancedArray(S * P, 'vec4');
+  const uModel = uniform(o.model ?? new THREE.Matrix4());
+  const uDamping = uniform(o.damping ?? .86);
+  const uGravity = uniform(new THREE.Vector3(0, -(o.gravity ?? 6e-4), 0));
+  const uStiffRoot = uniform(o.stiffRoot ?? .55), uStiffTip = uniform(o.stiffTip ?? .2);
+  const uWind = uniform(o.wind ?? 6e-4);
+  const uWave = uniform(o.wave), uWaveFreq = uniform(o.waveFreq), uDroop = uniform(o.droop);
+  const uImpulse = uniform(new THREE.Vector3());
+  const sdf = o.sdf ?? null;
+  let sdfAt:((p:Vec3)=>Float)|null = null, sdfE = 0;
+  if(sdf) {
+    const uSdfMin = uniform(new THREE.Vector3(...sdf.min)), uSdfSize = uniform(new THREE.Vector3(...sdf.size));
+    sdfE = sdf.voxel;
+    sdfAt = (p:Vec3) => texture3D(sdf.texture, p.sub(uSdfMin).div(uSdfSize)).level(float(0)).r;
+  }
+
+  const restPose = Fn(() => {
+    const s = int(instanceIndex), base = s.mul(P);
+    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
+    const { root, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
+    const segLen = rd.w.div(P - 1).toVar(), point = root.toVar();
+    posBuf.element(base).assign(vec4(root, 1));prevBuf.element(base).assign(vec4(root, 1));
+    Loop({ start: 1, end: P, type: 'int', condition: '<' }, ({ i }) => {
+      const t = float(i).div(P - 1);
+      point.addAssign(restDirection(D, E1, E2, Gp, nd.w, t, uWave, uWaveFreq, uDroop).mul(segLen));
+      posBuf.element(base.add(i)).assign(vec4(point, 1));prevBuf.element(base.add(i)).assign(vec4(point, 1));
+    });
+  })().compute(S);
+
+  const simNode = Fn(() => {
+    const s = int(instanceIndex), base = s.mul(P);
+    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
+    const { root, N, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
+    const segLen = rd.w.div(P - 1).toVar();
+    posBuf.element(base).assign(vec4(root, 1));prevBuf.element(base).assign(vec4(root, 1));
+    const gust = sin(time.mul(.9).add(root.x.mul(.35)).add(root.y.mul(.21))).mul(.5).add(.5)
+      .mul(sin(time.mul(.31).add(root.z.mul(.27))).mul(.5).add(.5));
+    const parent = root.toVar();
+    Loop({ start: 1, end: P, type: 'int', condition: '<' }, ({ i }) => {
+      const idx = base.add(i), t = float(i).div(P - 1);
+      const p = posBuf.element(idx).xyz.toVar(), pp = prevBuf.element(idx).xyz;
+      const newP = p.add(p.sub(pp).mul(uDamping)).add(uGravity.mul(t)).add(uImpulse.mul(t)).toVar();
+      newP.addAssign(vec3(.6, .15, .4).mul(uWind.mul(gust).mul(t)));
+      const target = parent.add(restDirection(D, E1, E2, Gp, nd.w, t, uWave, uWaveFreq, uDroop).mul(segLen));
+      newP.assign(mix(newP, target, mix(uStiffRoot, uStiffTip, t)));
+      const hgt = dot(newP.sub(root), N), minH = segLen.mul(float(i)).mul(.18);
+      If(hgt.lessThan(minH), () => {newP.addAssign(N.mul(minH.sub(hgt)));});
+      const dv = newP.sub(parent);
+      newP.assign(parent.add(dv.div(max(length(dv), 1e-6)).mul(segLen)));
+      if(sdfAt) {
+        const margin = float(.02).add(t.mul(.03)), dd2 = sdfAt(newP);
+        If(dd2.lessThan(margin), () => {
+          const ex = vec3(sdfE, 0, 0), ey = vec3(0, sdfE, 0), ez = vec3(0, 0, sdfE);
+          const gr = vec3(
+            sdfAt(newP.add(ex)).sub(sdfAt(newP.sub(ex))),
+            sdfAt(newP.add(ey)).sub(sdfAt(newP.sub(ey))),
+            sdfAt(newP.add(ez)).sub(sdfAt(newP.sub(ez))),
+          );
+          newP.addAssign(gr.div(max(length(gr), 1e-6)).mul(margin.sub(dd2)));
+        });
+      }
+      prevBuf.element(idx).assign(vec4(p, 1));posBuf.element(idx).assign(vec4(newP, 1));parent.assign(newP);
+    });
+  })().compute(S);
+
+  const geo = new THREE.InstancedBufferGeometry(), vcount = P * 2;
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vcount * 3), 3));
+  const segA = new Float32Array(vcount), sideA = new Float32Array(vcount);
+  for(let i = 0; i < P; i++) {segA[i * 2] = segA[i * 2 + 1] = i;sideA[i * 2] = -1;sideA[i * 2 + 1] = 1;}
+  geo.setAttribute('seg', new THREE.BufferAttribute(segA, 1));
+  geo.setAttribute('side', new THREE.BufferAttribute(sideA, 1));
+  const idx:number[] = [];
+  for(let i = 0; i < P - 1; i++) {const a = i * 2;idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);}
+  geo.setIndex(idx);
+  geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(roots.nrm, 4));
+  geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(roots.col, 4));
+  geo.setAttribute('aCen', new THREE.InstancedBufferAttribute(roots.cen ?? new Float32Array(S * 4), 4));
+  geo.instanceCount = S;
+  // Conservative bound of every strand in hat units (the reference's own), so the fur is
+  // frustum-culled with the rest of the hat.
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 40);
+
+  const posRead = storage(posBuf.value, 'vec4', S * P).toReadOnly();
+  const uWidth = uniform(o.width * (o.widthScale ?? 1)), uTipWidth = uniform(o.tipWidth ?? .2);
+  const sA = attribute<'float'>('seg', 'float'), sdA = attribute<'float'>('side', 'float');
+  const hBase = int(instanceIndex).mul(P);
+  const pCur = posRead.element(hBase.add(int(sA))).xyz;
+  const pNext = posRead.element(hBase.add(int(min(sA.add(1), float(P - 1))))).xyz;
+  const pPrev = posRead.element(hBase.add(int(max(sA.sub(1), float(0))))).xyz;
+  const tv = pNext.sub(pPrev), hT = tv.div(max(length(tv), 1e-6));
+  // The camera, brought into the hat's frame: ribbons face it whatever carries the hat.
+  const cameraLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
+  const toCam = normalize(cameraLocal.sub(pCur)), sc = cross(hT, toCam), sideDir = sc.div(max(length(sc), 1e-4));
+  const along = sA.div(P - 1), wTaper = mix(float(1), uTipWidth, pow(along, float(.8)));
+  const hLocal = pCur.add(sideDir.mul(sdA.mul(uWidth.mul(wTaper))));
+  const aN = attribute<'vec4'>('aNrm', 'vec4'), aCen = attribute<'vec4'>('aCen', 'vec4');
+  const cenW = uModel.mul(vec4(aCen.xyz, 1)).xyz, radial = pCur.sub(cenW);
+  const nSkin = normalize(uModel.mul(vec4(aN.xyz, 0)).xyz);
+  const nLocal = normalize(mix(nSkin, radial.div(max(length(radial), 1e-4)), aCen.w.mul(o.volumeNormal ?? .85)));
+  const vTan = varying(hT, 'vTanW'), vAlong = varying(along, 'vAlong'), vSide = varying(sdA, 'vSide'), vNrm = varying(nLocal, 'vNrmW');
+  const aC = attribute<'vec4'>('aCol', 'vec4'), rnd = fract(aN.w.mul(7.31));
+  const tanView = normalize(modelViewMatrix.mul(vec4(vTan, 0)).xyz), nrmView = transformNormalToView(vNrm);
+  const occ = mix(float(o.aoRoot), float(1), pow(vAlong, float(o.aoPow ?? .9)));
+  const mat = new StrandMaterial({
+    tanView, nrmView, along: vAlong, rnd,
+    spec1: o.spec1 ?? [.18, 80], spec2: o.spec2 ?? [.35, 18], shift1: -.12, shift2: .16, specTint: 1,
+    diffSoft: o.diffSoft ?? .55, depthAtt: occ, aoNode: occ, visFloor: o.visFloor ?? 0,
+  });
+  const ramp = pow(vAlong, float(o.rampPow ?? .8));
+  let baseCol = mix(vec3(...o.rootColor), vec3(...o.tipColor), ramp).mul(varying(aC.x, 'vShade'));
+  if(o.tipWhite) baseCol = mix(baseCol, vec3(...o.tipWhite), varying(aC.w, 'vWhite').mul(pow(vAlong, float(o.whitePow ?? .7))));
+  mat.colorNode = baseCol;
+  mat.normalNode = nrmView;
+  mat.roughness = 1;mat.metalness = 0;
+  mat.positionNode = hLocal;
+  if(o.alphaCoverage) {
+    mat.opacityNode = float(1).sub(smoothstep(float(.82), float(1), vAlong).mul(.85)).mul(float(1).sub(pow(abs(vSide), float(4))));
+    mat.alphaToCoverage = true;
+  }
+  mat.side = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = o.name ?? 'fur';
+  return {
+    mesh, count: S,
+    uniforms: { uModel, uDamping, uGravity, uStiffRoot, uStiffTip, uWind, uImpulse, uWidth },
+    /** Lay every strand along its rest pose (also after `uModel` jumps). */
+    rest() {renderer.compute(restPose);},
+    step(n = 1) {for(let k = 0; k < n; k++)renderer.compute(simNode);},
+    dispose() {geo.dispose();mat.dispose();},
+  };
+}
+
+/** Concatenate the worker's per-split strand roots into one set. */
+export function concatRoots(list:readonly StrandRoots[]):StrandRoots {
+  const count = list.reduce((s, r) => s + r.count, 0), withCen = list.every(r => r.cen);
+  const join = (pick:(r:StrandRoots)=>Float32Array) => {
+    const out = new Float32Array(count * 4);let o = 0;
+    for(const r of list){out.set(pick(r), o * 4);o += r.count;}
+    return out;
+  };
+  return {
+    count, root: join(r => r.root), nrm: join(r => r.nrm), dir: join(r => r.dir), col: join(r => r.col),
+    ...(withCen ? { cen: join(r => r.cen!) } : {}),
+  };
+}
+
+export type StrandSystem=ReturnType<typeof createStrands>;

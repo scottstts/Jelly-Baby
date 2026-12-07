@@ -1,0 +1,156 @@
+# Fish hats
+
+Three hats stand on their own turned stands on the floor at the big fat fish's left,
+left to right: the lion dance hat, the whale hat and a plain stainless-steel bowl. She
+wears them with the jelly's rules (see [Head wearables](head-wearables.md)). Code:
+`src/graphics/hats/` (the hats) and `src/worlds/fish/facilities/hat-stands/` (stands,
+rules, placement).
+
+## The plush hats are ports, not re-models
+
+`refs/lion-hat.html` and `refs/whale-hat.html` are the authored sources. Their shape,
+meshing, embroidery, fur and materials are ported unchanged; when changing a hat,
+change it in the reference first and port again. Each hat is built in its own units
+(about a centimetre on the reference) with the reference's origin, and placed with one
+uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
+
+- The references used `positionWorld` in their materials because their world was the
+  hat's frame. In game those read `positionLocal`.
+- Fur strands are simulated and drawn in the hat's frame, so a carried hat needs no
+  re-simulation. The ribbon-facing reads the camera position through the inverse model
+  matrix, and a pompom's `uModel` is its pose relative to the hat root, not its world
+  matrix.
+- The rest pose is written by a compute pass. The references built it on the CPU,
+  which for millions of strands blocked the main thread for seconds.
+- Everything readable is TypeScript; only the two build workers are kept as the
+  references compiled them (`build.worker.js`: minified, lint-exempt, the hats' only
+  JavaScript). Their job contracts are typed where they are called (`WorkerPool.run<T>`
+  in each hat's build). The only edit to them: the whale's `spout` job takes a strand
+  density like the other fur jobs. Skin-slab merging runs in a separate small module
+  worker (`skin.worker.ts`), because the whale's shape alone costs ~350 ms to construct.
+  The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts.
+- Helpers both references carried identical copies of (noise, smoothstep, mesh repair)
+  live once in `kit/shape-math.ts`; each hat keeps its own smooth-min and normalise,
+  which differ between them.
+- The references set `sheenColorNode` on several materials. three.js has no such
+  property, so it never did anything; typing the port removed it without changing the
+  look.
+
+## Fur density
+
+The references fill a 1254 px frame. In game a hat covers a fraction of that, so
+`FUR_DENSITY` builds a quarter of the strands and widens each ribbon four times. The
+coat's coverage (count × width) is unchanged and each ribbon stays about a pixel wide
+at play distance. A quarter of the strands is also a quarter of the geometry,
+simulation and GPU memory (two vec4 buffers of S×P points per system). Raise it only
+for close-up views.
+
+## When fur simulates
+
+A hat on its stand does not simulate: once settled it costs nothing per frame. The
+references' idle wind gust and tassel sway freeze there on purpose. A worn hat
+simulates every frame; any hat that was just moved settles for 45 frames, then stops.
+Freezing also keeps the stands' facility shadows from re-rendering every frame.
+
+What reaches the coat is the effective gravity in the hat's frame: world gravity
+less the hat's own (smoothed) acceleration, capped at 3 g so a teleport cannot fling
+it. It is scaled to the references' per-step gravity, so an upright, still hat is
+exactly the reference. The lion's tassels are a pendulum toward the same effective
+gravity, so they hang plumb when her head tilts and swing when she moves.
+
+Worn, the lion's tassels hang beside her fin-ears. They rest against them:
+`wornSplay` is the least outward angle that clears her rest mesh, per side (her head
+is not symmetric: 0.47 and 0.45 rad), applied as a contact limit
+rather than a spring. The whale's ties are rigid in the reference; at the shared scale they
+hang clear in front of her cheeks.
+
+## Fitting to her head
+
+### Size
+
+The lion and whale hats are the same size. The references are not in common units:
+each frames its own hat to fill the same 1254 px image, the lion at 32 px per unit and
+the whale at 42.75, so `LION_UNIT` = `WHALE_UNIT` × 32/42.75. The whale's 0.33 cm per
+unit sets the size (about 11 cm across its flippers). Giving both the same unit made the
+lion a third bigger.
+
+### Seat
+
+Every hat is seated by one rule: upright, lowered straight down as far as it goes such
+that
+
+- her head never shows through the hat's outside (it may pass the hat's inside surface
+  and its padding: that is hidden);
+- the hat's front stays above her eyes;
+- it covers her crown, temples and the back of her head (hat material within 1.5 cm
+  outward, 2.5 cm above the crown where the whale's dome is tall);
+
+at the front-to-back position where that seat is lowest. `verify-fish-hats.mjs` checks
+all of it on every vertex.
+
+"Shows through" is tested radially from her head's centre: a point of her surface fails
+when hat material lies between it and her centre and nothing of the hat lies beyond it.
+Not along her normals: her hair is overlapping shells whose undersides face inward, and
+normals flag hidden hair under a hovering hat. March in steps finer than the hats'
+walls (1–2 mm) and test every vertex; a coarse test passes a fin straight through one.
+
+Rejected: "no contact with the inside" (a hood shallower than her head can then only
+perch); "sits lowest" without the coverage condition (drives a hood onto her nape); a
+per-hat size or tilt (the hats stop matching).
+
+Read a hat's shape from sections of its `skin` field, not from its origin: the lion's
+cavity lies behind its origin (back wall at z ≈ -9 units, jaw at +4, solid stuffed head
+above y ≈ 0.5, the back hem curling forward under the nape).
+
+- Lion: seated at 7.50 cm; her crown is up inside its stuffed head and the hood wraps
+  her temples and the back of her head.
+- Whale: seated at 6.19 cm; its front wall stays above her eyes, and its rigid ties hang
+  clear in front of her cheeks.
+- Bowl: rim radius 2.65 cm, inner depth 2.2 cm; its wall is 0.5 mm, so it sits where it
+  touches her crown, rim at 5.75 cm.
+
+Seats are points in her rest space. `HeadFrame.restOffset` turns them into offsets in
+her rest head frame, and the worn orientation is the live frame relative to the rest
+frame (her rest frame leans a little), so at rest each hat is exactly where it was
+fitted. If her model or a hat's unit changes, re-fit; do not nudge offsets by eye.
+
+## The stands
+
+Three free-standing turned stands (foot, post, ellipsoid hat block) on the floor in a
+row at her left, the first as far from her spawn point as the rice table. Each stand
+is as tall as its own hat needs: the dome centre is the lowest at which its hanging
+parts clear the floor by 4 mm (4.1 cm for the lion, 6.9 cm for the whale, 4.6 cm for
+the bowl). Each hat's seat on its dome (`stand` in `catalog.ts`) was found the same way
+as its head seat, upright.
+
+She collides with each stand (foot, post, dome) and with each hat on it (its cloth's
+bounds); a worn hat's box is dropped while it is away.
+
+Reach is the distance to the nearest stand's axis, with hysteresis (11 / 12.5 cm) and
+the rice table's airborne grace: her body radius plus the hat's reach (the lion's ears
+and the whale's flippers stop her about 9 cm from their axes), so that, unlike the rice, the hats are not offered
+from her spawn point.
+
+## Shadows
+
+The facility shadow proxies draw source geometry with their own material, which cannot
+place GPU strands, so fur meshes are marked `userData.facilityShadow=false` and left
+out (they would otherwise also gain the raised-surface occlusion in their shader).
+Fur-only pompoms would then cast just their small cores: each core tagged with
+`furRadius` carries a sphere of most of the fur's reach on a layer the camera does not
+draw. A worn hat travels, so the stands register with her whole usual play area as
+their shadow envelope.
+
+## Loading
+
+The hats build concurrently with her model behind the first-visit loading card, each
+plush hat on half the spare cores. The coats are laid and settled when the stands are
+constructed, so the first-visit warm-up compiles everything with the hats already in
+place.
+
+## The steel bowl
+
+A lathe of a superellipse wall (flat-ish base, steep sides), 0.5 mm sheet and a rolled
+bead, worn upside down. Spun stainless: anisotropy runs radially (highlights streak
+across the concentric lathe lines), and the lathe lines are a normal ripple that fades
+out once sub-pixel.

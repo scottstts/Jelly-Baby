@@ -26,3 +26,21 @@ export const RICE_TABLE={
 };
 
 export const RICE_BOWLS=4;
+
+/**
+ * Three free-standing hat stands on the floor at her left (screen-right), mirroring the
+ * rice table across her spawn point, left to right as seen from the default camera. They
+ * stand along X; the gaps keep the lion's ears, the whale's flippers and the bowl apart.
+ */
+export const HAT_STANDS={
+  z:-.02,
+  x:[.115,.22,.312],
+  /** The turned stand: dome radii (a hat block), slim post and moulded foot. */
+  dome:[.015,.014,.011],post:.003,foot:.013,footHeight:.0035,
+  /**
+   * Prompt hysteresis, from the nearest stand's axis: her body radius plus the hat's
+   * reach (the lion's ears and the whale's flippers stop her about 9 cm from their axes), so the hats are offered
+   * once she walks up to them but not from her spawn point.
+   */
+  reach:.11,leave:.125,
+} as const;
