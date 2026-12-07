@@ -47,8 +47,8 @@ export const LION_UNIT=WHALE_UNIT*32/42.75;
 
 /** The fish world's three hats, left to right on their stands. */
 export const FISH_HATS:readonly HatSpec[]=[
-  {id:'lion-hat',label:'Lion Hat',unit:LION_UNIT,worn:[0,.075,.0005],
-    stand:[0,.0116,-.001],standHeight:.041,wornSplay:[.47,.45],settleSteps:90},
+  {id:'lion-hat',label:'Lion Hat',unit:LION_UNIT,worn:[0,.058,.019],
+    stand:[0,.0116,.008],standHeight:.041,wornSplay:[.51,.19],settleSteps:90},
   {id:'whale-hat',label:'Whale Hat',unit:WHALE_UNIT,worn:[0,.0619,.006],
     stand:[0,-.0132,-.004],standHeight:.069,settleSteps:60},
   {id:'steel-bowl',label:'Steel Bowl',unit:.01,worn:[0,.0575,.0065],

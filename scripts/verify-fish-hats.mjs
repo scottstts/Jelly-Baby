@@ -7,6 +7,7 @@ import { HatStandsPhysics } from '../src/worlds/fish/facilities/hat-stands/physi
 import { FISH_HATS } from '../src/graphics/hats/catalog.ts';
 import { HAT_STANDS } from '../src/worlds/fish/layout.ts';
 import { makeSculpt } from '../src/graphics/hats/lion/form.ts';
+import { HOOD_PROFILE, lionSculpt } from '../src/graphics/hats/lion/head-fit.ts';
 import { makeShape } from '../src/graphics/hats/whale/form.ts';
 import { STEEL_BOWL } from '../src/graphics/hats/steel-bowl.ts';
 import { Quaternion, Vector3 } from 'three';
@@ -30,7 +31,7 @@ FISH_HATS.forEach((hat,i)=>{
 // her normals: her hair is overlapping shells whose undersides face inward.
 const head=[];
 for(let i=0;i<glb.positions.length;i+=3)if(glb.positions[i+1]*HEIGHT>.02)head.push([glb.positions[i]*HEIGHT,glb.positions[i+1]*HEIGHT,glb.positions[i+2]*HEIGHT]);
-const lion=makeSculpt(),whale=makeShape();
+const lion=lionSculpt(),whale=makeShape();
 const fieldOf=(skin,hat)=>(x,y,z)=>skin(x/hat.unit,(y-hat.worn[1])/hat.unit,(z-hat.worn[2])/hat.unit)*hat.unit;
 const march=(f,[x,y,z],[dx,dy,dz],reach)=>{
   for(let t=0;t<=reach;){const d=f(x+dx*t,y+dy*t,z+dz*t);if(d<0)return t;t+=Math.max(d,.0002);}
@@ -50,8 +51,47 @@ for(const [skin,hat] of [[lion.skin,FISH_HATS[0]],[whale.skin,FISH_HATS[1]]]) {
   assert.equal(showsThrough(f),0,`her head does not show through the ${hat.id}`);
   for(const eye of eyeTops)assert.equal(march(f,eye,[0,0,1],.05),Infinity,`the ${hat.id} leaves her eyes clear`);
   // Covering her crown (2.5 cm: the whale's dome is tall), temples and the back of her head.
-  const probes=[[[0,.0725,.003],[0,1,0],.025],[[-.022,.065,.004],[-1,0,0],.015],[[.022,.065,.004],[1,0,0],.015],[[0,.066,-.012],[0,0,-1],.015]];
+  // and coming down around it: behind her head at ear height and beside both cheeks.
+  const probes=[[[0,.0725,.003],[0,1,0],.025],[[-.022,.065,.004],[-1,0,0],.015],[[.022,.065,.004],[1,0,0],.015],[[0,.066,-.012],[0,0,-1],.015],
+    [[0,.05,-.012],[0,0,-1],.015],[[-.02,.047,.02],[-1,0,0],.015],[[.02,.047,.02],[1,0,0],.015]];
   for(const [from,direction,reach] of probes)assert(march(f,from,direction,reach)<=reach,`the ${hat.id} covers her head toward [${direction}]`);
+  // Worn, not perched: the front edge of the opening is on her forehead, just above her eyes.
+  let brim=Infinity;
+  for(let y=.0485;y<.09&&brim===Infinity;y+=.0002)for(let z=.02;z<.05;z+=.0005)if(f(0,y,z)<0){brim=y;break;}
+  assert(brim-.0485>.004&&brim-.0485<.013,`the ${hat.id}'s front edge sits on her forehead (${brim})`);
+}
+// The lion is made deeper behind its axis for her head (head-fit.ts); its face is the
+// reference's, and its fur bands still lie on the cloth.
+{
+  const reference=makeSculpt();
+  let seed=1,moved=0;
+  const random=()=>(seed=seed*16807%2147483647)/2147483647;
+  // Points on the reference's surface in front of the axis, from the jaw up.
+  for(let i=0;i<400000;i++) {
+    const x=(random()*2-1)*16,y=1+random()*16.5,z=-.5+random()*12;
+    if(Math.abs(reference.skin(x,y,z))<.02)moved=Math.max(moved,Math.abs(lion.skin(x,y,z)));
+  }
+  assert(moved<.1,`the fitted lion keeps the reference's face (${moved})`);
+  for(const tube of lion.tubes)for(const [x,y,z,r] of tube.f.pts)assert(Math.abs(lion.skin(x,y,z))<r,`the lion's ${tube.name} lies on its cloth`);
+  // Its hem knots sit at the reference's angles about the axis (head-fit.ts HEM), on the section at y = -8.
+  const zc=reference.P.zc,N=720;
+  const lengths=sculpt=>{
+    const s=[0];let previous=null;
+    for(let i=0;i<=N;i++) {
+      const angle=Math.PI*i/N,sx=Math.sin(angle),sz=Math.cos(angle);let r0=.2,r1=40;
+      for(let k=0;k<40;k++){const r=(r0+r1)/2;if(sculpt.loft(sx*r,-8,zc+sz*r)<0)r0=r;else r1=r;}
+      const point=[sx*r0,sz*r0];
+      if(previous)s.push(s[i-1]+Math.hypot(point[0]-previous[0],point[1]-previous[1]));
+      previous=point;
+    }
+    return s;
+  };
+  const from=lengths(reference),to=lengths(makeSculpt(HOOD_PROFILE));
+  reference.P.ybotS.forEach(([fraction,y],knot)=>{
+    const target=fraction*from[N];let i=0;while(i<N-1&&from[i+1]<target)i++;
+    const at=i+(target-from[i])/(from[i+1]-from[i]),j=Math.min(N-1,Math.floor(at)),expected=(to[j]+(to[j+1]-to[j])*(at-j))/to[N];
+    assert(Math.abs(lion.P.ybotS[knot][0]-expected)<2e-3&&Math.abs(lion.P.ybotS[knot][1]-y)<1e-3,`the lion's hem knot ${knot} keeps its angle (${expected})`);
+  });
 }
 // The plush hats are the same size: the references frame them at 32 and 42.75 px per unit.
 assert(Math.abs(FISH_HATS[0].unit/FISH_HATS[1].unit-32/42.75)<1e-12,'the lion and whale hats keep the sizes of their references');

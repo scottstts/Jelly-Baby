@@ -1,8 +1,10 @@
 /**
  * The lion hat's shape: the sculpted signed-distance hood (loft, face relief, mouth, ears,
  * trim tubes) and the merge of the worker-meshed skin slabs with its quilting. Ported
- * unchanged from refs/lion-hat.html; units are the reference's (about a centimetre on
- * the reference child-size hat, origin at the hood's centre).
+ * from refs/lion-hat.html; units are the reference's (about a centimetre on the reference
+ * child-size hat, origin at the hood's centre). `makeSculpt()` is the reference's shape;
+ * the game builds it with head-fit.ts's parameters, which is why the meshing bounds reach
+ * further back than the reference's.
  */
 import { FITTED } from './fitted.ts';
 import { clamp, cross3, meshStats, mix, splitNonManifold, sstep, vnoise3, type Vec } from '../kit/shape-math.ts';
@@ -998,17 +1000,10 @@ function defaultTubes() {
     }
   ];
 }
+/** Meshing bounds. The fitted hood (head-fit.ts) reaches further back than the reference's -14. */
 const BOUNDS = {
-  min: [
-    -17,
-    -12.5,
-    -14
-  ],
-  max: [
-    17,
-    19.5,
-    13.5
-  ]
+  min: [-17, -12.5, -20.5],
+  max: [17, 19.5, 13.5]
 };
 function quiltHeight(S: Sculpt, x: number, y: number, z: number, opts?: { panel?: boolean }) {
   const sArc = S.sOf(x, z);
@@ -1142,4 +1137,4 @@ function mergeSkin(S: Sculpt, slabs: Slab[]) {
   };}
 
 
-export { makeSculpt, skinGrid, mergeSkin, norm3, BOUNDS };
+export { makeSculpt, skinGrid, mergeSkin, norm3, curve1D, defaultTubes, BOUNDS };

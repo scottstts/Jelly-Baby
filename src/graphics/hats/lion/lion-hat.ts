@@ -5,7 +5,8 @@ import type { HatBuild, Splay } from '../kit/hat-build.ts';
 import type { LionSkin } from './skin.worker.ts';
 import type { Slab } from './form.ts';
 import type { Feature } from './embroidery.ts';
-import { makeSculpt, skinGrid, BOUNDS } from './form.ts';
+import { skinGrid, BOUNDS } from './form.ts';
+import { PATCH_PLACEMENT, hoodFit, lionSculpt } from './head-fit.ts';
 import { mergeInWorker } from '../kit/skin-merge.ts';
 import { embroideryMaterial, geometryFromArrays } from './embroidery.ts';
 import { lionSkinMaterial } from './skin-material.ts';
@@ -19,11 +20,12 @@ type SdfPart = { data: Float32Array; dims: number[]; min: number[]; size: number
 const SKIN_RES = .13;
 /**
  * The embroidered patches the build worker rasterises, in its own order: one job per
- * motif and one more for each mirrored one, then both eyes and the horn bead.
+ * motif and one more for each mirrored one, then both eyes and the horn bead. Motifs on
+ * cloth the fit moved carry their new placement.
  */
 const FEATURE_JOBS = [
   { kind: 'patch', i: 0, mirror: false }, { kind: 'patch', i: 1, mirror: false },
-  ...[2, 3, 4, 5, 6, 7].flatMap(i => [{ kind: 'patch', i, mirror: false }, { kind: 'patch', i, mirror: true }]),
+  ...[2, 3, 4, 5, 6, 7].flatMap(i => [false, true].map(mirror => ({ kind: 'patch', i, mirror, at: PATCH_PLACEMENT[i] }))),
   { kind: 'eye', mirror: false }, { kind: 'eye', mirror: true }, { kind: 'bead' },
 ];
 
@@ -31,15 +33,16 @@ const yieldToPage = () => new Promise(resolve => setTimeout(resolve, 0));
 const scaled = (list: readonly PomSeed[], density: number) => list.map(pom => ({ ...pom, n: Math.max(1, Math.round(pom.n * density)) }));
 
 /**
- * Build the lion dance hat (refs/lion-hat.html) in hat units, origin at the hood centre.
+ * Build the lion dance hat (refs/lion-hat.html, made deeper for her head: head-fit.ts)
+ * in hat units, origin at the hood centre.
  * Heavy work runs in `workers` build workers; the page gets a turn between stages.
  * `furDensity` is the strand count relative to the reference; ribbons widen by its
  * inverse so the coat keeps its coverage.
  */
 export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, furDensity }: { workers: number; furDensity: number }): Promise<HatBuild> {
   const fur = { widthScale: 1 / furDensity };
-  const S = makeSculpt();
-  const pool = new WorkerPool(() => new Worker(new URL('./build.worker.js', import.meta.url), { type: 'module', name: 'lion-hat' }), workers);
+  const S = lionSculpt();
+  const pool = new WorkerPool(() => new Worker(new URL('./build.worker.js', import.meta.url), { type: 'module', name: 'lion-hat' }), workers, { sculpt: hoodFit() });
   try {
     const G = skinGrid(SKIN_RES), nSlab = Math.max(workers, 6);
     const slabP = Array.from({ length: nSlab }, (_, k) => pool.run<Slab>('slab', { h: SKIN_RES, i0: Math.round(G.nx * k / nSlab), i1: Math.round(G.nx * (k + 1) / nSlab) }));

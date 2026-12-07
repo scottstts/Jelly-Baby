@@ -9,7 +9,8 @@ rules, placement).
 ## The plush hats are ports, not re-models
 
 `refs/lion-hat.html` and `refs/whale-hat.html` are the authored sources. Their shape,
-meshing, embroidery, fur and materials are ported unchanged; when changing a hat,
+meshing, embroidery, fur and materials are ported unchanged (the lion is then made deeper
+for her head: see "The lion's depth"); when changing a hat,
 change it in the reference first and port again. Each hat is built in its own units
 (about a centimetre on the reference) with the reference's origin, and placed with one
 uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
@@ -25,8 +26,9 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
 - Everything readable is TypeScript; only the two build workers are kept as the
   references compiled them (`build.worker.js`: minified, lint-exempt, the hats' only
   JavaScript). Their job contracts are typed where they are called (`WorkerPool.run<T>`
-  in each hat's build). The only edit to them: the whale's `spout` job takes a strand
-  density like the other fur jobs. Skin-slab merging runs in a separate small module
+  in each hat's build). The only edits to them: the whale's `spout` job takes a strand
+  density like the other fur jobs, and the lion's takes the fit (a first `{sculpt}` message
+  with sculpt parameters, a placement on patch jobs, meshing bounds back to z = -20.5). Skin-slab merging runs in a separate small module
   worker (`skin.worker.ts`), because the whale's shape alone costs ~350 ms to construct.
   The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts.
 - Helpers both references carried identical copies of (noise, smoothstep, mesh repair)
@@ -60,7 +62,7 @@ gravity, so they hang plumb when her head tilts and swing when she moves.
 
 Worn, the lion's tassels hang beside her fin-ears. They rest against them:
 `wornSplay` is the least outward angle that clears her rest mesh, per side (her head
-is not symmetric: 0.47 and 0.45 rad), applied as a contact limit
+is not symmetric: 0.51 and 0.19 rad), applied as a contact limit
 rather than a spring. The whale's ties are rigid in the reference; at the shared scale they
 hang clear in front of her cheeks.
 
@@ -85,8 +87,10 @@ that
 - it covers her crown, temples and the back of her head (hat material within 1.5 cm
   outward, 2.5 cm above the crown where the whale's dome is tall);
 
-at the front-to-back position where that seat is lowest. `verify-fish-hats.mjs` checks
-all of it on every vertex.
+at the front-to-back position where that seat is lowest. Worn also means the front edge
+of the hat's opening is on her forehead (4–13 mm above her eyes) with the hat coming down
+behind her head and beside both cheeks: a hat perched on her crown passes everything
+above and is still wrong. `verify-fish-hats.mjs` checks all of it on every vertex.
 
 "Shows through" is tested radially from her head's centre: a point of her surface fails
 when hat material lies between it and her centre and nothing of the hat lies beyond it.
@@ -99,15 +103,43 @@ perch); "sits lowest" without the coverage condition (drives a hood onto her nap
 per-hat size or tilt (the hats stop matching).
 
 Read a hat's shape from sections of its `skin` field, not from its origin: the lion's
-cavity lies behind its origin (back wall at z ≈ -9 units, jaw at +4, solid stuffed head
-above y ≈ 0.5, the back hem curling forward under the nape).
+cavity lies behind its origin (back wall at z ≈ -16 units, jaw at +4, solid stuffed head
+above y ≈ 0.5, the back wall straight down to its hem).
 
-- Lion: seated at 7.50 cm; her crown is up inside its stuffed head and the hood wraps
-  her temples and the back of her head.
+- Lion: seated at 5.80 cm, 1.9 cm forward; her crown is up inside its stuffed head, the
+  jaw's trim is on her forehead and her face is in the opening under it. That is 1 mm
+  above the lowest seat that passes: the limit is her right fin's tip against the flap,
+  with under a millimetre to spare front to back.
 - Whale: seated at 6.19 cm; its front wall stays above her eyes, and its rigid ties hang
   clear in front of her cheeks.
 - Bowl: rim radius 2.65 cm, inner depth 2.2 cm; its wall is 0.5 mm, so it sits where it
   touches her crown, rim at 5.75 cm.
+
+### The lion's depth
+
+The reference lion is a stuffed head over a hood about 1.5 cm deep and 3 cm front to
+back at the shared size; her head is 4.5 cm front to back. As authored it can only perch.
+`lion/head-fit.ts` makes it wearable by changing the sculpt's own parameters, so cloth,
+quilting, hem, trim and fur are generated on the new shape and nothing is stretched:
+
+- Everything behind the hood's axis (`zc`) is 1.9 times deeper: back profile, ears, fur
+  bands and the ear's patch together. Everything in front of the axis, the lion's face, is
+  the reference's (tested).
+- The back wall hangs straight to the hem instead of tucking under the nape, where her
+  head is still full depth.
+- The side flaps keep the lower band's width down to her fins (half-width 14.9 units at
+  most, for 12.4) instead of narrowing below the jaw; the flap's patch and the tassels
+  move out with them.
+- The hem's knots keep their angles about the axis (`HEM` is the reference's `ybotS`
+  re-expressed on the longer section; the test recomputes it and fails if the profile
+  changes without it).
+
+The hat must stay one shape. Deepening only the hood, from the nape up to the ears'
+height, fitted her head equally well and was rejected: the reference-depth head then sat
+on a hood that stood out behind and beside it like a skirt. Any further change to its
+proportions has to apply to the whole form (head, bands and hood keep the reference's
+stacking) and be judged worn from the front, both sides, the back and above. Also
+rejected: stretching the built mesh and fur (it distorts cloth, patches and fur density).
 
 Seats are points in her rest space. `HeadFrame.restOffset` turns them into offsets in
 her rest head frame, and the worn orientation is the live frame relative to the rest

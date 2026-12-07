@@ -4,6 +4,7 @@ type Reply={id:number;result?:unknown;error?:string};
 /**
  * A small job queue over a fixed set of build workers. Each hat's build worker answers
  * `{id, type, args}` with `{id, result}` or `{id, error}`, transferring its typed arrays.
+ * `setup`, if given, is posted to each worker once before its first job.
  */
 export class WorkerPool {
   private readonly workers:Worker[];
@@ -12,8 +13,9 @@ export class WorkerPool {
   private readonly pending=new Map<number,Job>();
   private seq=0;
 
-  constructor(spawn:()=>Worker,count:number) {
+  constructor(spawn:()=>Worker,count:number,setup?:unknown) {
     this.workers=Array.from({length:count},spawn);
+    if(setup!==undefined)for(const worker of this.workers)worker.postMessage(setup);
     this.idle=[...this.workers];
     for(const worker of this.workers) {
       worker.onmessage=(event:MessageEvent<Reply>)=>{

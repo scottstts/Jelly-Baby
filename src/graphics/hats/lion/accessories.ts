@@ -9,6 +9,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createStrands, type StrandRoots, type StrandSystem } from '../kit/strands.ts';
 import { norm3, type Sculpt } from './form.ts';
 import { HANG_POM, STATIC_POMS } from './poms.ts';
+import { TASSEL_X } from './head-fit.ts';
 
 /** Least outward hang (rad) of the left and right tassels. */
 type Splay = readonly [number, number];
@@ -418,7 +419,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     {
       let best = 1e9;
       for (const p of S.rimPts) if (Math.sign(p[0]) === sx) {
-        const d = Math.hypot(Math.abs(p[0]) - 10, p[2] + 2.4);
+        const d = Math.hypot(Math.abs(p[0]) - TASSEL_X, p[2] + 2.4);
         if (d < best && p[1] < -7) {
           best = d;
           yA = p[1];
@@ -426,7 +427,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
       }
     }
     const pY = yA - .95, knotY = -12.2 - pY, beadY = -13.85 - pY, pomY = -16.95 - pY;
-    pivot.position.set(sx * 10, pY, -2.4);
+    pivot.position.set(sx * TASSEL_X, pY, -2.4);
     group.add(pivot);
     const cordTop = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, .75, 0),
