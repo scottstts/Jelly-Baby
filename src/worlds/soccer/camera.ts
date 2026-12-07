@@ -38,6 +38,7 @@ export class SoccerCameraPitch {
     this.transitionPolar=this.spherical.phi;this.transitionRadius=radius;this.appliedRadius=radius;this.constrained=false;
   }
   get needsWidePolarLimit(){return this.active||this.transitioning;}
+  reset(){this.active=false;this.transitioning=false;this.constrained=false;this.normalRadius=0;this.preferredRadius=0;this.appliedRadius=0;}
   update(camera:PerspectiveCamera,dt:number,obstacles:readonly CollisionBox[]=[]){
     const c=this.controls;this.offset.copy(camera.position).sub(c.target);this.spherical.setFromVector3(this.offset);
     const freeRadius=this.spherical.radius;

@@ -24,7 +24,7 @@ export type PipelineWarmupOptions={
 
 /**
  * Compile every renderable reachable from the main scene, including objects
- * outside the startup camera and objects that begin hidden. Three r185 builds
+ * outside the startup camera and objects that begin hidden. Three r187 builds
  * compile candidates through the ordinary visibility/frustum projection path,
  * so a single compileAsync(scene, startupCamera) can otherwise leave pipelines
  * cold until the player first looks at another part of the room.

@@ -15,7 +15,7 @@ export class SleepBubble {
     const p=geometry.attributes.position;
     for(let i=0;i<p.count;i++){const z=p.getZ(i),neck=.64+.36*(z+1)/2;p.setXYZ(i,p.getX(i)*neck,p.getY(i)*neck,z+1);}
     geometry.computeVertexNormals();
-    const material=new THREE.MeshPhysicalNodeMaterial({color:'#e3f1d4',transparent:true,opacity:.34,roughness:.055,metalness:0,ior:1.335,clearcoat:1,clearcoatRoughness:.025,iridescence:.22,iridescenceIOR:1.335,iridescenceThicknessRange:[120,240],depthWrite:false});
+    const material=new THREE.MeshPhysicalNodeMaterial({color:'#e3f1d4',transparent:true,opacity:.34,roughness:.055,metalness:0,ior:1.335,clearcoat:1,clearcoatRoughness:.025,iridescence:.22,iridescenceIOR:1.335,iridescenceThicknessMinimum:120,iridescenceThicknessMaximum:240,depthWrite:false});
     this.mesh=new THREE.Mesh(geometry,material);this.mesh.name='sleep-bubble';this.mesh.renderOrder=3;this.mesh.frustumCulled=false;this.mesh.visible=false;group.add(this.mesh);
   }
   reset(){this.radius=0;this.speed=0;this.mesh.visible=false;}

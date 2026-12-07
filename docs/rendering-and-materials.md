@@ -9,7 +9,7 @@ nodes, and treats a missing or unstable WebGPU device as a visible fatal error.
 [`src/graphics/scene/renderer.ts`](../src/graphics/scene/renderer.ts) requires a secure
 context (`HTTPS` or `localhost`) and `navigator.gpu` before constructing
 `THREE.WebGPURenderer`. It requests antialiasing and the high-performance power
-preference, then explicitly disables Three r185's fallback factory. No WebGL
+preference, then explicitly disables Three r187's fallback factory. No WebGL
 renderer is substituted.
 
 The project wraps Three's existing `onDeviceLost` and `onError` callbacks rather

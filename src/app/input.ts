@@ -321,6 +321,9 @@ export class Input {
    */
   setCharacter(body:SoftBody,mesh:THREE.Mesh,rig:Locomotion,grazing=false) {
     this.clear();this.body=body;this.mesh=mesh;this.rig=rig;this.grazing=grazing;
+    this.soccerCamera.reset();
+    this.controls.minDistance=this.facilityCameraDistance()??.135;
+    this.controls.maxDistance=.42;
     let bvh=this.grabBVHs.get(body);
     if(!bvh){bvh=new SurfaceBVH(body.surface);this.grabBVHs.set(body,bvh);}
     this.grabBVH=bvh;
@@ -336,6 +339,8 @@ export class Input {
   frameCharacter(azimuth:number,distance:number) {
     const target=this.temp.copy(this.body.center);target.y=Math.max(.025,target.y);
     this.follow.copy(target);this.controls.target.copy(target);
+    this.controls.minDistance=this.facilityCameraDistance()??.135;
+    this.controls.maxDistance=.42;
     // The grazing limit depends on the camera's own height, so settle it by iteration.
     let polar=1.2;
     for(let i=0;i<8;i++) {

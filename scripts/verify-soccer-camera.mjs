@@ -39,6 +39,11 @@ assert(Math.abs(current.radius-start.radius)<.0005,'field exit eases back to the
 controls.dispatch('start');controller.setFieldState(camera,true);const manual=polar(camera,controls);controls.dispatch('end');settle(controller,camera);
 current=polar(camera,controls);
 assert(Math.abs(current.phi-manual.phi)<1e-9&&Math.abs(current.theta-manual.theta)<1e-9,'a field transition crossed during a manual drag never snaps after release');
+controller.reset();
+camera.position.setFromSpherical(new Spherical(.222,1.2,.17));
+controller.setFieldState(camera,false);settle(controller,camera);
+current=polar(camera,controls);
+assert(Math.abs(current.radius-.222)<1e-6&&Math.abs(current.phi-1.2)<1e-6,'resetting soccer camera on character switch preserves the new framed zoom');
 controller.dispose();
 
 const obstacleCamera=new PerspectiveCamera(45,1,.01,10),obstacleControls=new ControlsStub(),obstacleController=new SoccerCameraPitch(obstacleControls);

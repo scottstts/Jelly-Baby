@@ -5,7 +5,7 @@ export async function createRenderer(fail:(e:unknown)=>void) {
   if(!window.isSecureContext)throw new Error('Please open this game over HTTPS or localhost.');
   if(!navigator.gpu)throw new Error('This browser does not support WebGPU. Open in a WebGPU-capable browser.');
   const renderer=new THREE.WebGPURenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
-  // r185 normally installs a WebGL fallback factory. Reject before it is invoked.
+  // r187 normally installs a WebGL fallback factory. Reject before it is invoked.
   (renderer as unknown as {_getFallback:null})._getFallback=null;
   let fatal:Error|null=null;
   const lost=renderer.onDeviceLost.bind(renderer),error=renderer.onError.bind(renderer);
@@ -23,7 +23,7 @@ export async function createRenderer(fail:(e:unknown)=>void) {
   if(!(renderer.backend as unknown as {isWebGPUBackend:boolean}).isWebGPUBackend)throw new Error('WebGPU is required.');
   let disposing=false;
   const dispose=renderer.dispose.bind(renderer);
-  renderer.dispose=()=>{disposing=true;dispose();};
+  renderer.dispose=()=>{disposing=true;return dispose();};
   const device=(renderer.backend as unknown as {device:GPUDevice}).device;
   void device.lost.then(info=>{
     // Three forwards non-destroyed loss. A destruction outside our teardown is fatal too.

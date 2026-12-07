@@ -91,5 +91,5 @@ if(!runtime||!existsSync(runtime)){
   assert.deepEqual(errors,[]);
   console.log('PASS — production GPU deformation, BVH tracing, beam rasterization, receiver material, dynamic registration and visibility',
     {valid,lit,maxPositionError,maxNormalError,maxEntryError,raisedHits});
-  optics.dispose();receivers.dispose();output.dispose();floor.geometry.dispose();floor.material.dispose();raised.geometry.dispose();raised.material.dispose();renderer.dispose();device.destroy();
+  optics.dispose();receivers.dispose();output.dispose();floor.geometry.dispose();floor.material.dispose();raised.geometry.dispose();raised.material.dispose();await renderer.dispose();device.destroy();
 }

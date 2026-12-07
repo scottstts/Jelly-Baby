@@ -65,7 +65,7 @@ local `try` block still reaches the visible error card.
 7. Update the face, facility shadow field, caustics, and worker-backed
    transport; precompile the entire initially built scene with visibility and frustum
    rejection temporarily disabled, then restore those flags. This is required
-   because Three r185's `compileAsync(scene, camera)` gathers candidates through
+   because Three r187's `compileAsync(scene, camera)` gathers candidates through
    the normal camera projection path, while the startup camera does not see the
    rear bed/dressing-table area. Render once and wait for
    `queue.onSubmittedWorkDone()` before declaring startup complete.
