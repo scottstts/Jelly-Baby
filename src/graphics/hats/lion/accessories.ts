@@ -340,7 +340,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
   const whiteN = pre.topCount;
   for (let i = 0; i < statics.count; i++) statics.col[i * 4 + 3] = i < whiteN ? 0 : 1;
   const topSys = createStrands(renderer, sliceRoots(statics, 0, whiteN), {
-    P: 6,
+    P: 4,
     width: .012,
     tipWidth: .2,
     wave: .2,
@@ -368,7 +368,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     backCull: -2
   });
   const noseSys = createStrands(renderer, sliceRoots(statics, whiteN, statics.count), {
-    P: 6,
+    P: 4,
     width: .013,
     tipWidth: .25,
     wave: .15,
@@ -484,7 +484,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     pivot.add(pomG);
     const pr = sx < 0 ? pre["hang-1"] : pre.hang1;
     const sys = createStrands(renderer, pr, {
-      P: 7,
+      P: 5,
       width: .016,
       tipWidth: .2,
       wave: .24,

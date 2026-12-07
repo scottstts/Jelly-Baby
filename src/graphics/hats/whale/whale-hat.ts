@@ -20,8 +20,8 @@ const WORN_BACK = .12;
 type Vec3Tuple = readonly [number, number, number];
 type Trim = TubeArrays & { centre: readonly Vec3Tuple[]; T: readonly Vec3Tuple[]; E1: readonly Vec3Tuple[]; E2: readonly Vec3Tuple[]; length: number; m: number };
 
-/** Skin meshing resolution, hat units (the reference's). */
-const SKIN_RES = .11;
+/** Skin meshing resolution, hat units (0.59 mm edge; watertight x=0 seam, ~2.7× fewer tris than reference). */
+const SKIN_RES = .18;
 /** Coarse watertight shadow-proxy resolution, hat units (~43× fewer shadow tris, inset behind the fine skin). */
 const SHADOW_PROXY_RES = .70;
 const SHADOW_PROXY_INSET = .08;
@@ -88,7 +88,7 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     const trimRootsP = trimP.then(trim => {
       const trTrim = { centre: trim.centre, T: trim.T, E1: trim.E1, E2: trim.E2, length: trim.length, m: trim.m };
       return Promise.all(Array.from({ length: workers }, (_, k) => pool.run<StrandRoots>('trimRoots', {
-        trim: trTrim, opts: { density: 3600 * dens, r: TRIM_RADIUS, split: [k, workers] },
+        trim: trTrim, opts: { density: 1800 * dens, r: TRIM_RADIUS, split: [k, workers] },
       })));
     });
     const mergedP = Promise.all([slabsP, proxySlabP]).then(([slabs, proxySlab]) => mergeInWorker<{ skin: WhaleSkin; proxy: WhaleShadowProxy; extra: { EYE: WhaleEye } }>(
@@ -137,27 +137,27 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     const blue = concatRoots(sr.map(r => r.blue)), white = concatRoots(sr.map(r => r.white)), trimR = concatRoots(tr);
     const systems = [
       createStrands(renderer, blue, {
-        name: 'whale-fur-blue', ...fur, P: 4, width: .011, tipWidth: .25, wave: .1, waveFreq: 2, droop: .05,
+        name: 'whale-fur-blue', ...fur, P: 3, width: .011, tipWidth: .25, wave: .1, waveFreq: 2, droop: .05,
         rootColor: [.01, .1, .58], tipColor: [.07, .36, .97], aoRoot: .55, aoPow: .8, rampPow: .9,
         spec1: [.12, 50], spec2: [.25, 10], diffSoft: .6, stiffRoot: .7, stiffTip: .4, backCull: -.45,
       }),
       createStrands(renderer, white, {
-        name: 'whale-fur-white', ...fur, P: 4, width: .011, tipWidth: .25, wave: .12, waveFreq: 2, droop: .05,
+        name: 'whale-fur-white', ...fur, P: 3, width: .011, tipWidth: .25, wave: .12, waveFreq: 2, droop: .05,
         rootColor: [.86, .84, .87], tipColor: [.97, .95, .97], aoRoot: .88, aoPow: .9, visFloor: .78,
         spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .4, backCull: -.45,
       }),
       createStrands(renderer, trimR, {
-        name: 'whale-fur-trim', ...fur, P: 6, width: .0095, tipWidth: .2, wave: .07, waveFreq: 1.6, droop: .04,
+        name: 'whale-fur-trim', ...fur, P: 3, width: .015, tipWidth: .2, wave: .07, waveFreq: 1.6, droop: .04,
         rootColor: [.86, .84, .88], tipColor: [.98, .96, .99], aoRoot: .85, aoPow: .9, visFloor: .8,
         spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .35, backCull: -2,
       }),
       createStrands(renderer, spout.roots, {
-        name: 'whale-fur-spout', ...fur, P: 6, width: .012, tipWidth: .2, wave: .2, waveFreq: 2.5, droop: .02,
+        name: 'whale-fur-spout', ...fur, P: 4, width: .012, tipWidth: .2, wave: .2, waveFreq: 2.5, droop: .02,
         rootColor: [.3, .6, .96], tipColor: [.6, .82, 1], tipWhite: [.97, .98, 1], aoRoot: .85, aoPow: .9, visFloor: .75,
         spec1: [.04, 60], spec2: [.1, 12], diffSoft: .7, stiffRoot: .75, stiffTip: .35, backCull: -2,
       }),
       ...poms.map((pr, k) => createStrands(renderer, pr, {
-        name: `whale-fur-pom-${k}`, ...fur, P: 6, width: .013, tipWidth: .2, wave: .15, waveFreq: 2.5, droop: .04,
+        name: `whale-fur-pom-${k}`, ...fur, P: 4, width: .013, tipWidth: .2, wave: .15, waveFreq: 2.5, droop: .04,
         rootColor: [.22, .5, .92], tipColor: [.42, .68, .98], tipWhite: [.8, .9, 1], aoRoot: .75, aoPow: .8, visFloor: .7,
         spec1: [.05, 60], spec2: [.12, 12], diffSoft: .7, stiffRoot: .8, stiffTip: .45, backCull: -2,
       })),

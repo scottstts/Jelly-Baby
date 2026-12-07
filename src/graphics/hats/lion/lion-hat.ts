@@ -16,8 +16,8 @@ import { HANG_POM, STATIC_POMS, type PomSeed } from './poms.ts';
 /** The fur collision field's z-slab from one `sdf` job (x fastest, then y, then z). */
 type SdfPart = { data: Float32Array; dims: number[]; min: number[]; size: number[]; voxel: number; k0: number };
 
-/** Skin meshing resolution, hat units (the reference's). */
-const SKIN_RES = .13;
+/** Skin meshing resolution, hat units (0.59 mm edge; watertight x=0 seam, ~3.4× fewer tris than reference). */
+const SKIN_RES = .24;
 /** Coarse watertight shadow-proxy resolution, hat units (~18× fewer shadow tris, inset behind the fine skin). */
 const SHADOW_PROXY_RES = .55;
 const SHADOW_PROXY_INSET = .08;
@@ -114,12 +114,12 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     sdfTex.unpackAlignment = 1;sdfTex.needsUpdate = true;
     const sdf = { texture: sdfTex, min: field.min, size: field.size, voxel: field.voxel };
     const white = createStrands(renderer, roots.white, {
-      name: 'lion-fur-white', ...fur, P: 7, width: .015, tipWidth: .2, wave: .32, waveFreq: 3.4, droop: .12,
+      name: 'lion-fur-white', ...fur, P: 5, width: .015, tipWidth: .2, wave: .32, waveFreq: 3.4, droop: .12,
       rootColor: [.88, .84, .87], tipColor: [.98, .945, .97], aoRoot: .72, aoPow: 1, visFloor: .5,
       spec1: [.035, 60], spec2: [.07, 10], diffSoft: .78, stiffRoot: .6, stiffTip: .25, backCull: -.65, sdf,
     });
     const blue = createStrands(renderer, roots.blue, {
-      name: 'lion-fur-blue', ...fur, P: 4, width: .018, tipWidth: .35, wave: .12, waveFreq: 2, droop: .05,
+      name: 'lion-fur-blue', ...fur, P: 3, width: .018, tipWidth: .35, wave: .12, waveFreq: 2, droop: .05,
       rootColor: [.003, .035, .3], tipColor: [.04, .24, .74], aoRoot: .2, aoPow: .75, rampPow: .9,
       spec1: [.14, 60], spec2: [.55, 12], diffSoft: .5, stiffRoot: .7, stiffTip: .4, backCull: -.45, sdf,
     });

@@ -42,14 +42,23 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
   property, so it never did anything; typing the port removed it without changing the
   look.
 
-## Fur density
+## Fur density and LOD
 
 The references fill a 1254 px frame. In game a hat covers a fraction of that, so
-`FUR_DENSITY` builds a quarter of the strands and widens each ribbon four times. The
-coat's coverage (count × width) is unchanged and each ribbon stays about a pixel wide
-at play distance. A quarter of the strands is also a quarter of the geometry,
-simulation and GPU memory (two vec4 buffers of S×P points per system). Raise it only
-for close-up views.
+`FUR_DENSITY` builds a quarter of the strands and widens each ribbon four times (with the
+whale's trim ring halved relative to the reference's 4× over-dense `3600` at matching
+ribbon width). Strand segment counts `P` match physical length (`P = 3` on ~1 mm short
+plush and trim, `4` on spout and medium pompoms, `5` on long mane and tassel pompoms)
+with pointed single-triangle tips (`2·P − 3` triangles per strand). Both skins mesh at a
+0.59 mm edge (`SKIN_RES = 0.24` lion / `0.18` whale, watertight at `x = 0`), cutting
+hidden-skin triangles ~3× and slab loading time ~2.8×.
+
+At render time, each strand system shuffles its roots deterministically at build so any
+prefix is spatially uniform, and scales `instanceCount` smoothly from 100% within
+0.18 m (at 36° FOV) down to 28% at range while widening ribbons sub-linearly
+(`(1 / lod)^0.85`) so coat coverage stays solid and ribbons remain finer in screen pixels
+than up close. Simulation still steps all `S` strands while worn so zooming in never
+reveals unsettled strands.
 
 ## When fur simulates
 

@@ -12,6 +12,37 @@ import type PhysicalLightingModel from 'three/src/nodes/functions/PhysicalLighti
 import { strandLight, syncStrandLightView } from './strand-lighting.ts';
 
 const tmpInvMatrix = new THREE.Matrix4();
+const tmpCamWorld = new THREE.Vector3();
+const tmpHatWorld = new THREE.Vector3();
+/** Reference desktop half-FOV tangent (36° vertical FOV), used to normalise LOD across portrait/mobile FOVs. */
+const REF_TAN_HALF_FOV = Math.tan(18 * Math.PI / 180);
+/** Camera distance (m, at 36° FOV) within which 100% of strands draw; beyond this, count scales down smoothly. */
+const LOD_REF_DIST = .18;
+/** Floor on distance-LOD strand fraction so distant hats keep soft silhouette density. */
+const LOD_MIN = .28;
+/** Sub-linear width compensation keeps coat coverage solid while ribbons stay finer in screen pixels than close-up. */
+const LOD_WIDTH_EXP = .85;
+
+/** Deterministic in-place Fisher-Yates shuffle so any prefix [0..k) is spatially uniform for continuous LOD. */
+function shuffleRoots(roots:StrandRoots) {
+  const n = roots.count;
+  if(n <= 1)return;
+  const arrays = roots.cen ? [roots.root, roots.nrm, roots.dir, roots.col, roots.cen] : [roots.root, roots.nrm, roots.dir, roots.col];
+  let seed = (n * 2654435761 ^ 0x9e3779b9) >>> 0;
+  for(let i = n - 1; i > 0; i--) {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    const j = (((t ^ (t >>> 14)) >>> 0) % (i + 1));
+    if(j === i)continue;
+    const a = i * 4, b = j * 4;
+    for(const arr of arrays) {
+      const x = arr[a], y = arr[a + 1], z = arr[a + 2], w = arr[a + 3];
+      arr[a] = arr[b];arr[a + 1] = arr[b + 1];arr[a + 2] = arr[b + 2];arr[a + 3] = arr[b + 3];
+      arr[b] = x;arr[b + 1] = y;arr[b + 2] = z;arr[b + 3] = w;
+    }
+  }
+}
 
 type Float=Node<'float'>;
 type Vec3=Node<'vec3'>;
@@ -143,6 +174,7 @@ function strandFrame(uModel:Node<'mat4'>, rd:Node<'vec4'>, nd:Node<'vec4'>, dd:N
 
 /** One strand system: its mesh, simulation passes and the uniforms its owner drives. */
 export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, o:StrandOptions) {
+  shuffleRoots(roots);
   const S = roots.count, P = o.P;
   const rootBuf = instancedArray(roots.root, 'vec4'), nrmBuf = instancedArray(roots.nrm, 'vec4'), dirBuf = instancedArray(roots.dir, 'vec4');
   const posBuf = instancedArray(S * P, 'vec4'), prevBuf = instancedArray(S * P, 'vec4');
@@ -221,14 +253,18 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
     stepStrand(base, root, N, D, E1, E2, Gp, nd.w, segLen, gust);
   })().compute(S);
 
-  const geo = new THREE.InstancedBufferGeometry(), vcount = P * 2;
+  // Pointed-tip ribbon: (P - 1) levels of 2 vertices + 1 tip vertex (side = 0) = 2*P - 3 triangles per strand.
+  const geo = new THREE.InstancedBufferGeometry(), vcount = P * 2 - 1;
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vcount * 3), 3));
   const segA = new Float32Array(vcount), sideA = new Float32Array(vcount);
-  for(let i = 0; i < P; i++) {segA[i * 2] = segA[i * 2 + 1] = i;sideA[i * 2] = -1;sideA[i * 2 + 1] = 1;}
+  for(let i = 0; i < P - 1; i++) {segA[i * 2] = segA[i * 2 + 1] = i;sideA[i * 2] = -1;sideA[i * 2 + 1] = 1;}
+  segA[vcount - 1] = P - 1;sideA[vcount - 1] = 0;
   geo.setAttribute('seg', new THREE.BufferAttribute(segA, 1));
   geo.setAttribute('side', new THREE.BufferAttribute(sideA, 1));
   const idx:number[] = [];
-  for(let i = 0; i < P - 1; i++) {const a = i * 2;idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);}
+  for(let i = 0; i < P - 2; i++) {const a = i * 2;idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);}
+  const tipBase = (P - 2) * 2;
+  idx.push(tipBase, tipBase + 1, vcount - 1);
   geo.setIndex(idx);
   geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(roots.nrm, 4));
   geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(roots.col, 4));
@@ -239,7 +275,8 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 40);
 
   const posRead = storage(posBuf.value, 'vec4', S * P).toReadOnly();
-  const uWidth = uniform(o.width * (o.widthScale ?? 1)), uTipWidth = uniform(o.tipWidth ?? .2);
+  const baseWidth = o.width * (o.widthScale ?? 1);
+  const uWidth = uniform(baseWidth), uTipWidth = uniform(o.tipWidth ?? .2);
   const uCameraLocal = uniform(new THREE.Vector3(0, 0, 100));
   const sA = attribute<'float'>('seg', 'float'), sdA = attribute<'float'>('side', 'float');
   const hBase = int(instanceIndex).mul(P);
@@ -297,8 +334,15 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = o.name ?? 'fur';
   mesh.onBeforeRender = (_renderer, _scene, camera) => {
-    uCameraLocal.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(tmpInvMatrix.copy(mesh.matrixWorld).invert());
+    tmpCamWorld.setFromMatrixPosition(camera.matrixWorld);
+    tmpHatWorld.setFromMatrixPosition(mesh.matrixWorld);
+    uCameraLocal.value.copy(tmpCamWorld).applyMatrix4(tmpInvMatrix.copy(mesh.matrixWorld).invert());
     syncStrandLightView(camera);
+    const fovScale = camera instanceof THREE.PerspectiveCamera ? Math.tan(camera.fov * Math.PI / 360) / REF_TAN_HALF_FOV : 1;
+    const effDist = tmpCamWorld.distanceTo(tmpHatWorld) * fovScale;
+    const lod = THREE.MathUtils.clamp(LOD_REF_DIST / Math.max(effDist, LOD_REF_DIST), LOD_MIN, 1);
+    geo.instanceCount = Math.max(1, Math.round(S * lod));
+    uWidth.value = baseWidth * Math.pow(1 / lod, LOD_WIDTH_EXP);
   };
   return {
     mesh, count: S, renderer, simNode, settleNode,
