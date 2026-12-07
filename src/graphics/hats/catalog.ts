@@ -23,7 +23,7 @@ export type HatSpec={
   stand:readonly [number,number,number];
   /** Dome centre above the floor (m): the lowest at which its hanging parts clear the floor by 4 mm. */
   standHeight:number;
-  /** Least outward hang of its tassels while worn: where they rest against her fins. */
+  /** Least outward hang of its hanging parts while worn: where they rest against her. */
   wornSplay?:Splay;
   /** Fur simulation steps that settle a fresh coat (the reference's own count). */
   settleSteps:number;
@@ -50,7 +50,7 @@ export const FISH_HATS:readonly HatSpec[]=[
   {id:'lion-hat',label:'Lion Hat',unit:LION_UNIT,worn:[0,.058,.019],
     stand:[0,.0116,.008],standHeight:.041,wornSplay:[.51,.19],settleSteps:90},
   {id:'whale-hat',label:'Whale Hat',unit:WHALE_UNIT,worn:[0,.0619,.006],
-    stand:[0,-.0132,-.004],standHeight:.069,settleSteps:60},
+    stand:[0,-.0132,-.004],standHeight:.069,wornSplay:[0,0],settleSteps:60},
   {id:'steel-bowl',label:'Steel Bowl',unit:.01,worn:[0,.0575,.0065],
     stand:[0,-.0075,0],standHeight:.046,settleSteps:0},
 ];

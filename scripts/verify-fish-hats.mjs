@@ -10,7 +10,8 @@ import { makeSculpt } from '../src/graphics/hats/lion/form.ts';
 import { HOOD_PROFILE, lionSculpt } from '../src/graphics/hats/lion/head-fit.ts';
 import { makeShape } from '../src/graphics/hats/whale/form.ts';
 import { STEEL_BOWL } from '../src/graphics/hats/steel-bowl.ts';
-import { Quaternion, Vector3 } from 'three';
+import { Object3D, Quaternion, Vector3 } from 'three';
+import { Pendulum } from '../src/graphics/hats/kit/pendulum.ts';
 
 const HEIGHT=.08,glb=readFishGLB();
 const cage=buildMeshCage({positions:glb.positions.map(value=>value*HEIGHT),normals:glb.normals,indices:glb.indices},.0075);
@@ -108,6 +109,27 @@ assert(bowlDepth<.0005,`the bowl rests on her head (${bowlDepth} m)`);
 const lionTasselBottom=FISH_HATS[0].standHeight+FISH_HATS[0].stand[1]-(16.95+2.55)*FISH_HATS[0].unit;
 const whalePomBottom=FISH_HATS[1].standHeight+FISH_HATS[1].stand[1]-(13.55+1.92)*FISH_HATS[1].unit;
 assert(lionTasselBottom>.0035&&whalePomBottom>.0035,`tassels clear the floor (${lionTasselBottom}, ${whalePomBottom})`);
+
+// Hanging pompoms: plumb at rest, swinging when the hat accelerates or turns, then at rest again.
+{
+  const hat=new Object3D(),pendulum=new Pendulum(new Vector3(7.45,-8.45,4.25)),gravity=new Vector3(0,-1,0),dt=1/60;
+  hat.scale.setScalar(.0033);hat.updateMatrixWorld();
+  pendulum.settle(gravity);
+  const run=(seconds,each)=>{let peak=0;for(let t=0;t<seconds;t+=dt){each?.(t);hat.updateMatrixWorld();pendulum.update(dt,gravity,hat);peak=Math.max(peak,Math.abs(pendulum.swing),Math.abs(pendulum.tilt));}return peak;};
+  assert(run(.5)<1e-6,'a still hat leaves its pompoms plumb');
+  gravity.set(-.5,-1,0);
+  const pushed=run(.3);gravity.set(0,-1,0);
+  assert(pushed>.2,`pompoms swing when the hat accelerates (${pushed})`);
+  run(2.5);
+  assert(Math.abs(pendulum.swing)<.01&&Math.abs(pendulum.tilt)<.01,'and come back to rest');
+  const turned=run(.4,t=>{hat.rotation.y=8*t;});
+  assert(turned>.05,`pompoms fling when the head turns (${turned})`);
+  pendulum.settle(gravity);gravity.set(.6,-1,0);
+  run(1,()=>{});
+  const limited=new Pendulum(new Vector3(7.45,-8.45,4.25));limited.settle(gravity,{swing:[-Infinity,0]});
+  for(let t=0;t<1;t+=dt)limited.update(dt,gravity,hat,{swing:[-Infinity,0]});
+  assert(limited.swing<=0,'a contact limit holds the pompom');
+}
 
 // The jelly's rules: wear at the stands, swap there, take off away from them.
 const stand=(x,z,grounded=true)=>{body.center.set(x,.03,z);body.grounded=grounded;physics.step(PHYS.step);physics.update();};

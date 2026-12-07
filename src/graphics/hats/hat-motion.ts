@@ -8,8 +8,8 @@ const GRAVITY=9.81;
 const ACCEL_SMOOTHING=.05;
 /** Effective gravity is limited to this many g, so a teleport cannot fling the coat. */
 const MAX_G=3;
-/** Frames the fur and tassels keep moving after a hat stops being carried. */
-const SETTLE_FRAMES=45;
+/** Frames the fur and hanging parts keep moving after a hat stops being carried: long enough for a swing to die out. */
+const SETTLE_FRAMES=120;
 
 /**
  * Drives one hat's fur and hanging parts from how its root actually moves. Strands are

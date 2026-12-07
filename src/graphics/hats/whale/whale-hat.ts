@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { WorkerPool } from '../kit/worker-pool.ts';
 import { concatRoots, createStrands, type StrandRoots } from '../kit/strands.ts';
-import type { HatBuild } from '../kit/hat-build.ts';
+import type { HatBuild, Splay } from '../kit/hat-build.ts';
+import { outward, type PendulumLimits } from '../kit/pendulum.ts';
 import type { WhaleSlab } from './form.ts';
 import type { WhaleEye, WhaleSkin } from './skin.worker.ts';
 import type { WhalePatch } from './embroidery.ts';
@@ -10,7 +11,10 @@ import { mergeInWorker } from '../kit/skin-merge.ts';
 import { whaleSkinMaterial } from './skin-material.ts';
 import { buildEyes } from './eyes.ts';
 import { patchMesh } from './embroidery.ts';
-import { buildHanging, spoutMesh, type TubeArrays } from './hanging.ts';
+import { buildHanging, spoutMesh, type TubeArrays, type WhaleHanger } from './hanging.ts';
+
+/** Worn, the cords may swing this far back (rad) before they meet her cheeks. */
+const WORN_BACK = .12;
 
 /** The bound trim around the face from the `trim` job: its tube and the frame fur roots grow along. */
 type Trim = TubeArrays & { centre: Float32Array; T: Float32Array; E1: Float32Array; E2: Float32Array; length: number; m: number };
@@ -60,7 +64,8 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     tg.setIndex(new THREE.BufferAttribute(trim.indices, 1));
     const trimMesh = new THREE.Mesh(tg, new THREE.MeshStandardNodeMaterial({ color: 14210262, roughness: .9 }));trimMesh.name = 'whale-hat-trim';
     const spout = await spoutP;
-    root.add(trimMesh, spoutMesh(spout.mesh), buildHanging());
+    const hanging = buildHanging();
+    root.add(trimMesh, spoutMesh(spout.mesh), hanging.group);
     await yieldToPage();
 
     const skinArgs = { positions: skin.positions, normals: skin.normals, indices: skin.indices, regA: skin.regA, regB: skin.regB };
@@ -101,11 +106,33 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
       })),
     ];
     for(const s of systems)root.add(s.mesh);
+    // The pompoms' strands are rooted in the hat's frame at rest: they follow their hinge's pose.
+    const pomSystems = systems.slice(-2), hinge = new THREE.Matrix4(), unhinge = new THREE.Matrix4();
+    const pose = (h: WhaleHanger, k: number) => {
+      h.pivot.rotation.set(h.pendulum.tilt, 0, h.pendulum.swing);
+      h.pivot.updateMatrix();
+      const p = h.pivot.position;
+      pomSystems[k].uniforms.uModel.value.multiplyMatrices(hinge.copy(h.pivot.matrix), unhinge.makeTranslation(-p.x, -p.y, -p.z));
+    };
+    const worn = hanging.hangers.map((h): PendulumLimits & { swing: [number, number] } => ({ swing: outward(h.sx, 0), back: WORN_BACK }));
+    const limits = (h: WhaleHanger, k: number, splay?: Splay) => {
+      if(!splay)return undefined;
+      outward(h.sx, splay[h.sx < 0 ? 0 : 1], worn[k].swing);
+      return worn[k];
+    };
     return {
       root, systems, cloth: skinMesh,
-      /** The whale's cords hang rigidly in the reference; nothing moves but the fur. */
-      update() {},
-      settle() {},
+      /**
+       * The cords are pendulums under the effective gravity in the hat's frame. Worn
+       * (`splay` given), they stop against her: no further inward than `splay`, and only
+       * a little back toward her cheeks.
+       */
+      update(dt: number, _time: number, gravity: THREE.Vector3, splay?: Splay) {
+        hanging.hangers.forEach((h, k) => {h.pendulum.update(dt, gravity, root, limits(h, k, splay));pose(h, k);});
+      },
+      settle(gravity: THREE.Vector3, splay?: Splay) {
+        hanging.hangers.forEach((h, k) => {h.pendulum.settle(gravity, limits(h, k, splay));pose(h, k);});
+      },
       dispose() {
         for(const s of systems)s.dispose();
         root.traverse(object => {

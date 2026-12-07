@@ -10,6 +10,7 @@ import { createStrands, type StrandRoots, type StrandSystem } from '../kit/stran
 import { norm3, type Sculpt } from './form.ts';
 import { HANG_POM, STATIC_POMS } from './poms.ts';
 import { TASSEL_X } from './head-fit.ts';
+import { Pendulum, outward } from '../kit/pendulum.ts';
 
 /** Least outward hang (rad) of the left and right tassels. */
 type Splay = readonly [number, number];
@@ -17,7 +18,7 @@ type Splay = readonly [number, number];
 const FREE: Splay = [-Infinity, -Infinity];
 /** Pompom strand roots from the build worker: the static pompoms (top first) and each tassel's. */
 export type PomRoots = { statics: StrandRoots; topCount: number; "hang-1": StrandRoots; hang1: StrandRoots };
-type Hanger = { pivot: THREE.Group; pomG: THREE.Group; sys: StrandSystem; sx: number; ang: number; vel: number; tilt: number; tiltVel: number; phase: number };
+type Hanger = { pivot: THREE.Group; pomG: THREE.Group; sys: StrandSystem; sx: number; pendulum: Pendulum; limits: { swing: [number, number] } };
 
 function coneMesh() {
   const H = 3.9, r0 = 3.05, r1 = 1;
@@ -506,11 +507,8 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
       pomG,
       sys,
       sx,
-      ang: 0,
-      vel: 0,
-      tilt: 0,
-      tiltVel: 0,
-      phase: sx * 1.3
+      pendulum: new Pendulum(pivot.position),
+      limits: { swing: outward(sx, -Infinity) }
     });
   }
   {
@@ -539,49 +537,35 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     group,
     systems,
     /**
-     * The tassels' pendulum. The reference's spring and idle sway are kept; the hang
-     * angle now follows the effective gravity in the hat's frame (gravity less the
-     * hat's own acceleration, as a unit-g vector), so they hang plumb when the head
-     * tilts and swing when it moves. Upright and at rest this is the reference.
-     * `splay` is the least outward angle (rad) each tassel ([left, right]) may hang at:
-     * where it comes to rest against whatever the hat is worn over.
+     * The tassels are pendulums (kit/pendulum.ts) under the effective gravity in the
+     * hat's frame, so they hang plumb when the head tilts and swing when it moves. `splay`
+     * is the least outward angle (rad) each tassel ([left, right]) may hang at: where it
+     * comes to rest against whatever the hat is worn over.
      */
-    update(dt: number, t: number, gravity: THREE.Vector3, splay = FREE) {
-      const down = Math.max(1e-3, -gravity.y);
-      const swing = Math.atan2(gravity.x, down), lean = Math.atan2(-gravity.z, down);
+    update(dt: number, _t: number, gravity: THREE.Vector3, splay = FREE) {
       for (const h of hangers) {
-        const target = swing + .015 * Math.sin(t * .9 + h.phase);
-        const acc = -9 * (h.ang - target) - 1.6 * h.vel;
-        h.vel += acc * dt;
-        h.ang += h.vel * dt;
-        const least = splay[h.sx < 0 ? 0 : 1];
-        if (h.sx * h.ang < least) {
-          h.ang = h.sx * least;
-          if (h.sx * h.vel < 0) h.vel = 0;
-        }
-        const tiltTarget = lean + .03 * Math.sin(t * .7 + h.phase);
-        const tiltAcc = -9 * (h.tilt - tiltTarget) - 1.6 * h.tiltVel;
-        h.tiltVel += tiltAcc * dt;
-        h.tilt += h.tiltVel * dt;
-        h.pivot.rotation.z = h.ang;
-        h.pivot.rotation.x = h.tilt;
-        h.pivot.updateMatrix();
-        h.pomG.updateMatrix();
-        // Strands are simulated in the hat's frame: the pompom's pose within it.
-        h.sys.uniforms.uModel.value.multiplyMatrices(h.pivot.matrix, h.pomG.matrix);
+        outward(h.sx, splay[h.sx < 0 ? 0 : 1], h.limits.swing);
+        h.pendulum.update(dt, gravity, group, h.limits);
+        pose(h);
       }
     },
     /** Snap the tassels to rest (no swing) for the given hat-frame gravity. */
     settle(gravity: THREE.Vector3, splay = FREE) {
-      const down = Math.max(1e-3, -gravity.y);
       for (const h of hangers) {
-        h.vel = h.tiltVel = 0;
-        h.ang = h.sx * Math.max(splay[h.sx < 0 ? 0 : 1], h.sx * Math.atan2(gravity.x, down));
-        h.tilt = Math.atan2(-gravity.z, down);
+        outward(h.sx, splay[h.sx < 0 ? 0 : 1], h.limits.swing);
+        h.pendulum.settle(gravity, h.limits);
+        pose(h);
       }
-      this.update(0, 0, gravity, splay);
     }
   };
+}
+/** Lay a tassel along its pendulum. Its strands are simulated in the hat's frame: the pompom's pose within it. */
+function pose(h: Hanger) {
+  h.pivot.rotation.z = h.pendulum.swing;
+  h.pivot.rotation.x = h.pendulum.tilt;
+  h.pivot.updateMatrix();
+  h.pomG.updateMatrix();
+  h.sys.uniforms.uModel.value.multiplyMatrices(h.pivot.matrix, h.pomG.matrix);
 }
 function sliceRoots(r: StrandRoots, a: number, b: number) {
   return {

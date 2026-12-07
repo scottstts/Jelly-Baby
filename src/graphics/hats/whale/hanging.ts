@@ -1,11 +1,16 @@
 /**
- * The whale's hanging cords (knotted, beaded, pompom cores) and the spout's core mesh.
- * Ported unchanged from refs/whale-hat.html.
+ * The whale's hanging cords (knotted, beaded, pompom cores) and the spout's core mesh,
+ * from refs/whale-hat.html. The reference's cords are rigid; here each hangs from a hinge
+ * where it leaves the flap (kit/pendulum.ts).
  */
 import * as THREE from 'three/webgpu';
 import { abs, float, fract, mix, smoothstep, uv, vec3 } from 'three/tsl';
 import { dot3, norm3 } from './form.ts';
 import { cross3 } from '../kit/shape-math.ts';
+import { Pendulum } from '../kit/pendulum.ts';
+
+/** One hinged cord: its hinge group (hat units), side (-1 left, +1 right) and pendulum. */
+export type WhaleHanger = { pivot: THREE.Group; sx: number; pendulum: Pendulum };
 
 /** Indexed tube or spout geometry (hat units), as built here or by the build worker. */
 export type TubeArrays = { positions: Float32Array; normals: Float32Array; uv?: Float32Array; indices: Uint32Array };
@@ -127,18 +132,22 @@ function buildHanging() {
     clearcoat: .6,
     clearcoatRoughness: .1
   });
+  let hangers: WhaleHanger[] = [];
   for (let sx of [-1, 1]) {
-    let x = HANG.x * sx, z = HANG.z, knotTop = HANG.knotY + HANG.knotR * .55, knotBot = HANG.knotY - HANG.knotR * .55, cordPath = (y0: number, y1: number, n = 40) => Array.from({ length: n }, (_, i) => [
+    // Everything below is laid out in the hinge's frame.
+    let pivot = new THREE.Group();
+    pivot.position.set(HANG.x * sx, HANG.top, HANG.z), group.add(pivot), hangers.push({ pivot, sx, pendulum: new Pendulum(pivot.position) });
+    let x = 0, z = 0, knotTop = HANG.knotY + HANG.knotR * .55, knotBot = HANG.knotY - HANG.knotR * .55, cordPath = (y0: number, y1: number, n = 40) => Array.from({ length: n }, (_, i) => [
       x,
-      y0 + (y1 - y0) * (i / (n - 1)),
+      y0 + (y1 - y0) * (i / (n - 1)) - HANG.top,
       z
     ]);
     for (let [a, b] of [[HANG.top + .25, knotTop - .05], [knotBot + .1, HANG.beadY + HANG.beadR * .6]]) {
       let m = new THREE.Mesh(geo(tube(cordPath(a, b), HANG.cordR, { seg: 20 })), cordMat);
-      m.castShadow = m.receiveShadow = !0, group.add(m);
+      m.castShadow = m.receiveShadow = !0, pivot.add(m);
     }
     let kq = new THREE.Group();
-    kq.position.set(x, HANG.knotY, z), kq.rotation.y = HANG.knotYaw * sx;
+    kq.position.set(x, HANG.knotY - HANG.top, z), kq.rotation.y = HANG.knotYaw * sx;
     let sc = HANG.knotR, ear = knotCurve().map(([a, b, c]) => [
       a * sc,
       b * sc,
@@ -155,16 +164,16 @@ function buildHanging() {
       })), knotMat);
       m.castShadow = m.receiveShadow = !0, kq.add(m);
     }
-    group.add(kq);
+    pivot.add(kq);
     let bead = new THREE.Mesh(new THREE.SphereGeometry(HANG.beadR, 64, 48), goldMat);
-    bead.position.set(x, HANG.beadY, z), bead.castShadow = bead.receiveShadow = !0, group.add(bead);
+    bead.position.set(x, HANG.beadY - HANG.top, z), bead.castShadow = bead.receiveShadow = !0, pivot.add(bead);
     let core = new THREE.Mesh(new THREE.SphereGeometry(HANG.pomCore, 48, 32), new THREE.MeshStandardNodeMaterial({
       color: new THREE.Color(.25, .5, .9),
       roughness: .9
     }));
-    core.position.set(x, HANG.pomY, z), core.userData.furRadius = HANG.pomR, group.add(core);
+    core.position.set(x, HANG.pomY - HANG.top, z), core.userData.furRadius = HANG.pomR, pivot.add(core);
   }
-  return group;
+  return { group, hangers };
 }
 function spoutMesh(o: TubeArrays) {
   let m = new THREE.Mesh(geo(o), new THREE.MeshStandardNodeMaterial({

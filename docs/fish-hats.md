@@ -50,21 +50,31 @@ for close-up views.
 ## When fur simulates
 
 A hat on its stand does not simulate: once settled it costs nothing per frame. The
-references' idle wind gust and tassel sway freeze there on purpose. A worn hat
-simulates every frame; any hat that was just moved settles for 45 frames, then stops.
+references' idle wind gust freezes there on purpose. A worn hat simulates every frame;
+any hat that was just moved settles for 120 frames (long enough for a pompom's swing to
+die out), then stops.
 Freezing also keeps the stands' facility shadows from re-rendering every frame.
 
 What reaches the coat is the effective gravity in the hat's frame: world gravity
 less the hat's own (smoothed) acceleration, capped at 3 g so a teleport cannot fling
 it. It is scaled to the references' per-step gravity, so an upright, still hat is
-exactly the reference. The lion's tassels are a pendulum toward the same effective
-gravity, so they hang plumb when her head tilts and swing when she moves.
+exactly the reference.
+
+The hanging pompoms of both hats (the lion's tassels, the whale's ties) are damped
+pendulums hinged where the cord leaves the hat (`kit/pendulum.ts`), in the hat's frame.
+Each falls toward the effective gravity at its own hinge: the hat's, less the hinge's
+acceleration about the hat's root, so a head turn flings them out even though the root
+does not move. They hang plumb when her head tilts. A straight hop changes only the
+strength of that gravity, not its direction, so a plumb pompom does not swing from it.
+The references' own motion is replaced: the lion's slow spring and idle sway, and the
+whale's rigid ties. The pompoms' fur is rooted in the hat's frame and follows the hinge
+through the strand system's `uModel`.
 
 Worn, the lion's tassels hang beside her fin-ears. They rest against them:
 `wornSplay` is the least outward angle that clears her rest mesh, per side (her head
 is not symmetric: 0.51 and 0.19 rad), applied as a contact limit
-rather than a spring. The whale's ties are rigid in the reference; at the shared scale they
-hang clear in front of her cheeks.
+rather than a spring. The whale's ties hang clear in front of her cheeks; worn, they may
+not swing inward of plumb or more than 0.12 rad back. Limits apply only while worn.
 
 ## Fitting to her head
 
@@ -110,7 +120,7 @@ above y ≈ 0.5, the back wall straight down to its hem).
   jaw's trim is on her forehead and her face is in the opening under it. That is 1 mm
   above the lowest seat that passes: the limit is her right fin's tip against the flap,
   with under a millimetre to spare front to back.
-- Whale: seated at 6.19 cm; its front wall stays above her eyes, and its rigid ties hang
+- Whale: seated at 6.19 cm; its front wall stays above her eyes, and its ties hang
   clear in front of her cheeks.
 - Bowl: rim radius 2.65 cm, inner depth 2.2 cm; its wall is 0.5 mm, so it sits where it
   touches her crown, rim at 5.75 cm.
