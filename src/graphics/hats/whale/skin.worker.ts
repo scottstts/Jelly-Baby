@@ -1,14 +1,14 @@
-import { makeShape, mergeSkin, type WhaleSlab } from './form.ts';
+import { makeHemY, mergeSkin, WHALE_EYE, type WhaleSlab } from './form.ts';
 import { skinBuffers } from '../kit/skin-merge.ts';
 
 export type WhaleSkin=ReturnType<typeof mergeSkin>;
-export type WhaleEye=ReturnType<typeof makeShape>['EYE'];
+export type WhaleEye=typeof WHALE_EYE;
 
-/** Merges the whale's skin slabs off the main thread and reports its eye placement. */
-self.onmessage=({data}:MessageEvent<{slabs:WhaleSlab[]}>)=>{
+/** Merges the whale's skin slabs off the main thread without constructing the full SDF shape. */
+self.onmessage=({data}:MessageEvent<{slabs:WhaleSlab[];mirrorX?:{nx:number}}>)=>{
   try {
-    const shape=makeShape(),skin=mergeSkin(shape,data.slabs);
-    self.postMessage({skin,extra:{EYE:shape.EYE}},{transfer:skinBuffers(skin)});
+    const skin=mergeSkin({hemY:makeHemY()},data.slabs,data.mirrorX);
+    self.postMessage({skin,extra:{EYE:WHALE_EYE}},{transfer:skinBuffers(skin)});
   } catch(error) {
     self.postMessage({error:error instanceof Error?error.stack??error.message:String(error)});
   }

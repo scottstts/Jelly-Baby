@@ -4,7 +4,7 @@
  * strands are created in the hat's frame (see kit/strands.js).
  */
 import * as THREE from 'three/webgpu';
-import { abs, atan, clamp, float, fract, fwidth, mix, mx_noise_float, normalLocal, normalize, positionLocal, select, sin, smoothstep, step, transformNormalToView, uv, vec2, vec3 } from 'three/tsl';
+import { abs, atan, clamp, float, fract, fwidth, mix, mx_noise_float, normalLocal, normalize, positionLocal, select, sin, smoothstep, step, transformNormalToView, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createStrands, type StrandRoots, type StrandSystem } from '../kit/strands.ts';
 import { norm3, type Sculpt } from './form.ts';
@@ -101,8 +101,9 @@ function ropeAlong(curve: THREE.Curve<THREE.Vector3>, { radius = .17, plies = 3,
     sheenColor: new THREE.Color(8368383)
   });
   const vU = uv();
-  const fib = sin(vU.x.mul(L * 22).add(vU.y.mul(6.283 * 3))).mul(.5).add(.5);
-  mat.colorNode = vec3(new THREE.Color(color).r, new THREE.Color(color).g, new THREE.Color(color).b).mul(mix(float(.78), float(1.08), fib));
+  const fib = sin(vU.x.mul(uniform(L * 22)).add(vU.y.mul(6.283 * 3))).mul(.5).add(.5);
+  const c = new THREE.Color(color);
+  mat.colorNode = vec3(c.r, c.g, c.b).mul(mix(float(.78), float(1.08), fib));
   for (let k = 0; k < plies; k++) {
     const pts = [];
     for (let i = 0; i <= segs; i++) {
@@ -414,6 +415,16 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     group.add(m);
   }
   const hangers: Hanger[] = [];
+  const goldMat = new THREE.MeshPhysicalNodeMaterial({
+    color: 15910250,
+    metalness: 1,
+    roughness: .22,
+    clearcoat: .3
+  });
+  const hangCoreMat = new THREE.MeshStandardNodeMaterial({
+    color: 6263e3,
+    roughness: 1
+  });
   for (const sx of [-1, 1]) {
     const pivot = new THREE.Group();
     let yA = -9.4;
@@ -454,12 +465,6 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
       twist: 3,
       segs: 30
     }));
-    const goldMat = new THREE.MeshPhysicalNodeMaterial({
-      color: 15910250,
-      metalness: 1,
-      roughness: .22,
-      clearcoat: .3
-    });
     const bead = sphereMesh(.78, goldMat, 64);
     bead.position.set(0, beadY, 0);
     pivot.add(bead);
@@ -494,10 +499,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
       stiffRoot: .7,
       stiffTip: .3
     });
-    const core = sphereMesh(1, new THREE.MeshStandardNodeMaterial({
-      color: 6263e3,
-      roughness: 1
-    }), 32);
+    const core = sphereMesh(1, hangCoreMat, 32);
     core.position.set(0, -7.15, 0);
     core.userData.furRadius = HANG_POM[0].rOuter;
     pomG.add(core);
@@ -556,6 +558,10 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
         h.pendulum.settle(gravity, h.limits);
         pose(h);
       }
+    },
+    /** Forget prior pendulum pivot motion on teleport. */
+    cut() {
+      for (const h of hangers) h.pendulum.cut();
     }
   };
 }
@@ -565,6 +571,7 @@ function pose(h: Hanger) {
   h.pivot.rotation.x = h.pendulum.tilt;
   h.pivot.updateMatrix();
   h.pomG.updateMatrix();
+  h.pivot.updateWorldMatrix(false, true);
   h.sys.uniforms.uModel.value.multiplyMatrices(h.pivot.matrix, h.pomG.matrix);
 }
 function sliceRoots(r: StrandRoots, a: number, b: number) {

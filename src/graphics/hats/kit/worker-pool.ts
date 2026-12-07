@@ -25,6 +25,7 @@ export class WorkerPool {
         if(error)job.reject(new Error(error)); else job.resolve(result);
       };
       worker.onerror=event=>this.fail(new Error(event.message||'A hat build worker failed'));
+      worker.onmessageerror=()=>this.fail(new Error('A hat build worker returned an unreadable message'));
     }
   }
 

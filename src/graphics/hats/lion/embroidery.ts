@@ -4,7 +4,7 @@
  * that fades out by screen footprint. Ported unchanged from refs/lion-hat.html.
  */
 import * as THREE from 'three/webgpu';
-import { attribute, cross, dot, float, floor, fract, fwidth, hash, mix, normalize, sin, smoothstep, texture, transformNormalToView, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, cross, dot, float, floor, fract, fwidth, hash, length, max, mix, normalize, sin, smoothstep, texture, transformNormalToView, uniform, uv, vec2, vec3 } from 'three/tsl';
 
 /** A rasterised appliqué from the build worker: sRGB colour and height/stitch/kind data. */
 export type EmbroideryRaster = { col: Uint8Array; dat: Uint8Array; res: number; half: number };
@@ -31,7 +31,7 @@ function embroideryMaterial(R: EmbroideryRaster, { stitch = .065 } = {}) {
   const UV = uv();
   const c = texture(colT, UV);
   const dat = texture(datT, UV);
-  const texel = 1 / R.res;
+  const texel = uniform(1 / R.res);
   const hx = texture(datT, UV.add(vec2(texel, 0))).r.sub(texture(datT, UV.sub(vec2(texel, 0))).r);
   const hy = texture(datT, UV.add(vec2(0, texel))).r.sub(texture(datT, UV.sub(vec2(0, texel))).r);
   const kindF = dat.a.mul(255).sub(15).div(60).round();
@@ -41,7 +41,7 @@ function embroideryMaterial(R: EmbroideryRaster, { stitch = .065 } = {}) {
   const isGloss = smoothstep(2.5, 2.6, kindF);
   const dir = normalize(dat.gb.mul(2).sub(1).add(vec2(1e-4, 0)));
   const perp = vec2(dir.y.negate(), dir.x);
-  const pcm = UV.sub(.5).mul(2 * R.half);
+  const pcm = UV.sub(.5).mul(uniform(2 * R.half));
   const sAcross = dot(pcm, perp).div(stitch);
   const lane = floor(sAcross);
   const sAlong = dot(pcm, dir).div(mix(float(.42), float(.22), isGold)).add(hash(lane).mul(.73));
@@ -51,13 +51,14 @@ function embroideryMaterial(R: EmbroideryRaster, { stitch = .065 } = {}) {
   const endDip = smoothstep(0, .08, alongF).mul(smoothstep(1, .92, alongF));
   const fw = fwidth(sAcross);
   const micro = float(1).sub(smoothstep(.35, .9, fw)).mul(float(1).sub(isPrint).mul(float(1).sub(isGloss)));
-  const k = float(R.res * HMAX / (2 * R.half)).mul(1);
+  const k = uniform(R.res * HMAX / (2 * R.half));
   let nx = hx.mul(k).mul(-.5).add(perp.x.mul(across.mul(2.2)).mul(micro).mul(.55));
   let ny = hy.mul(k).mul(-.5).add(perp.y.mul(across.mul(2.2)).mul(micro).mul(.55));
   const nT = normalize(vec3(nx, ny, float(1)));
   const Nw = normalize(attribute<'vec3'>('normal', 'vec3'));
   const Tw0 = attribute<'vec3'>('tangentW', 'vec3');
-  const Tw = normalize(Tw0.sub(Nw.mul(dot(Tw0, Nw))));
+  const tProj = Tw0.sub(Nw.mul(dot(Tw0, Nw)));
+  const Tw = tProj.div(max(length(tProj), 1e-5));
   const Bw = cross(Nw, Tw);
   const nWorld = normalize(Tw.mul(nT.x).add(Bw.mul(nT.y)).add(Nw.mul(nT.z)));
   mat.normalNode = transformNormalToView(nWorld);
@@ -71,7 +72,7 @@ function embroideryMaterial(R: EmbroideryRaster, { stitch = .065 } = {}) {
   mat.sheenRoughnessNode = float(.4);
   mat.clearcoatNode = isGloss.mul(.2);
   mat.clearcoatRoughnessNode = float(.08);
-  return mat;
+  return { material: mat, textures: [colT, datT] as THREE.DataTexture[] };
 }
 function geometryFromArrays(a: FeatureArrays) {
   const g = new THREE.BufferGeometry();

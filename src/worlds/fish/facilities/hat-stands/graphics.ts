@@ -7,24 +7,6 @@ import { HAT_STANDS } from '../../layout.ts';
 
 /** Layer the main camera does not render: shadow-only stand-ins live here. */
 const SHADOW_ONLY_LAYER=1;
-const shadowBody=new THREE.SphereGeometry(1,16,12);
-const shadowBodyMaterial=new THREE.MeshBasicNodeMaterial();
-
-/**
- * The facility shadow proxies draw source geometry with their own material, which cannot
- * place GPU-simulated strands, so fur is left out of them. A fur-only pompom would then
- * cast just its small core: each core tagged with `furRadius` gets an unrendered sphere
- * of most of the fur's reach to cast for it.
- */
-function prepareFacilityShadows(hat:HatBuild) {
-  for(const system of hat.systems)system.mesh.userData.facilityShadow=false;
-  const cores:THREE.Mesh[]=[];
-  hat.root.traverse(object=>{if(object instanceof THREE.Mesh&&object.userData.furRadius)cores.push(object);});
-  for(const core of cores) {
-    const body=new THREE.Mesh(shadowBody,shadowBodyMaterial);body.name='pompom-shadow';
-    body.scale.setScalar(core.userData.furRadius*.85);body.layers.set(SHADOW_ONLY_LAYER);core.add(body);
-  }
-}
 
 /**
  * The turned stand's post for a dome centred `height` above the floor: a moulded foot,
@@ -49,6 +31,9 @@ export class HatStands {
   readonly collisionBoxes:CollisionBox[]=[];
   private readonly standBoxes:CollisionBox[][]=[];
   private readonly hatBoxes:CollisionBox[]=[];
+  private readonly shadowBody=new THREE.SphereGeometry(1,16,12);
+  private readonly shadowBodyMaterial=new THREE.MeshBasicNodeMaterial();
+  private readonly shadowBodies:THREE.Mesh[]=[];
   private active:CollisionBox[]=[];
 
   constructor(hats:readonly HatBuild[]) {
@@ -72,7 +57,7 @@ export class HatStands {
         {center:at(height+s.dome[1]*.3),...AXES,halfSize:new THREE.Vector3(s.dome[0],s.dome[1]*.7,s.dome[2])},
       ]);
       hat.root.name=spec.id;hat.root.scale.setScalar(spec.unit);
-      prepareFacilityShadows(hat);
+      this.prepareFacilityShadows(hat);
       hat.cloth.geometry.computeBoundingBox();
       const bounds=hat.cloth.geometry.boundingBox!,centre=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
       this.hatBoxes.push({
@@ -81,8 +66,29 @@ export class HatStands {
       });
       this.group.add(hat.root);this.placeOnStand(i as FishHatIndex);
     });
+    // Fish-world props never receive jelly caustics; opting out avoids compiling dead
+    // caustic sampling into every hat material during pipeline warm-up.
+    this.group.traverse(object=>{if(object instanceof THREE.Mesh)object.receiveCaustics=false;});
     this.collisionBoxes.push(...this.standBoxes.flat(),...this.hatBoxes);
     this.setWornCollision(null);
+  }
+
+  /**
+   * The facility shadow proxies draw source geometry with their own material, which cannot
+   * place GPU-simulated strands, so fur is left out of them. A fur-only pompom would then
+   * cast just its small core: each core tagged with `furRadius` gets an unrendered sphere
+   * of most of the fur's reach to cast for it, and the enclosed core itself is skipped.
+   */
+  private prepareFacilityShadows(hat:HatBuild) {
+    for(const system of hat.systems)system.mesh.userData.facilityShadow=false;
+    const cores:THREE.Mesh[]=[];
+    hat.root.traverse(object=>{if(object instanceof THREE.Mesh&&object.userData.furRadius)cores.push(object);});
+    for(const core of cores) {
+      core.userData.facilityShadow=false;
+      const body=new THREE.Mesh(this.shadowBody,this.shadowBodyMaterial);body.name='pompom-shadow';
+      body.scale.setScalar(core.userData.furRadius*.85);body.layers.set(SHADOW_ONLY_LAYER);
+      core.add(body);this.shadowBodies.push(body);
+    }
   }
 
   /** The boxes she collides with now: every stand, and each hat that is on its stand. */
@@ -119,6 +125,9 @@ export class HatStands {
   }
 
   dispose() {
+    for(const body of this.shadowBodies)body.removeFromParent();
+    this.shadowBodies.length=0;
+    this.shadowBody.dispose();this.shadowBodyMaterial.dispose();
     for(const hat of this.hats){hat.root.removeFromParent();hat.dispose();}
     const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
     this.group.traverse(object=>{if(object instanceof THREE.Mesh){geometries.add(object.geometry);materials.add(object.material as THREE.Material);}});

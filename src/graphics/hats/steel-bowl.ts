@@ -16,17 +16,19 @@ function profile() {
   const {radius:R,depth:D,exponent:n,thickness:t,bead}=STEEL_BOWL;
   const wall=(r:number,R0:number,D0:number)=>D0*Math.pow(Math.max(0,1-Math.pow(r/R0,n)),1/n);
   const points:THREE.Vector2[]=[];
-  // Outer surface, from the centre of the (upturned) base out to the bead. Sampled by
-  // angle so the steep wall near the rim gets its share of rings.
-  const samples=72;
+  // Outer surface, from the centre of the (upturned) base out to where it meets the bead.
+  // Sampled by angle so the steep wall near the rim gets its share of rings.
+  const samples=72,centreR=R+t+bead*.55,centreY=bead*.35;
+  const aStart=Math.acos((R+t-centreR)/bead),yJoin=centreY+Math.sin(aStart)*bead;
+  const maxA=Math.asin(Math.min(1,Math.pow(Math.max(0,1-Math.pow(yJoin/(D+t),n)),.5)));
   for(let i=0;i<=samples;i++) {
-    const a=i/samples*Math.PI/2,r=(R+t)*Math.pow(Math.sin(a),2/n);
+    const a=i/samples*maxA,r=(R+t)*Math.pow(Math.sin(a),2/n);
     points.push(new THREE.Vector2(Math.max(1e-4,r),wall(r,R+t,D+t)));
   }
   // The rolled bead: a tube of the sheet curled outward and under at the rim.
-  const centreR=R+t+bead*.55,centreY=bead*.35;
+  const aEnd=-Math.PI*.85;
   for(let i=1;i<=24;i++) {
-    const a=Math.PI*.85-i/24*Math.PI*1.8;
+    const a=aStart+(aEnd-aStart)*(i/24);
     points.push(new THREE.Vector2(centreR+Math.cos(a)*bead,centreY+Math.sin(a)*bead));
   }
   // Inner surface, from the rim back to the centre.
@@ -60,7 +62,7 @@ export function buildSteelBowl() {
   const root=new THREE.Group();root.name='steel-bowl-hat';root.add(mesh);
   return {
     root,systems:[] as const,cloth:mesh,
-    update() {},settle() {},
+    update() {},settle() {},cut() {},
     dispose() {geometry.dispose();(mesh.material as THREE.Material).dispose();},
   };
 }

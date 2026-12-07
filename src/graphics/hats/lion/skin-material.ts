@@ -32,7 +32,6 @@ export function lionSkinMaterial(S: Sculpt) {
   c = mix(c, mouthCol, reg.z);
   material.colorNode = c;
   material.roughnessNode = mix(float(.9), float(.95), reg.y);
-  material.specularIntensityNode = mix(mix(float(1), float(.25), reg.y), float(.45), reg.z);
   material.sheenNode = reg.y.mul(.12);
   material.sheenRoughnessNode = float(.35);
   return material;

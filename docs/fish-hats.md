@@ -26,11 +26,9 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
 - Everything readable is TypeScript; only the two build workers are kept as the
   references compiled them (`build.worker.js`: minified, lint-exempt, the hats' only
   JavaScript). Their job contracts are typed where they are called (`WorkerPool.run<T>`
-  in each hat's build). The only edits to them: the whale's `spout` job takes a strand
+  in each hat's build). Edits to them: the whale's `spout` job takes a strand
   density like the other fur jobs, and the lion's takes the fit (a first `{sculpt}` message
-  with sculpt parameters, a placement on patch jobs, meshing bounds back to z = -20.5). Skin-slab merging runs in a separate small module
-  worker (`skin.worker.ts`), because the whale's shape alone costs ~350 ms to construct.
-  The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts.
+  with sculpt parameters, a placement on patch jobs, symmetric x bounds ±17.03 and meshing bounds back to z = -20.5); hot SDF, `ogrid` and `spout` loops also replace `Math.hypot` / per-voxel array allocations with scalar math and slice-sized SDF buffers. Both skins are X-symmetric, so workers mesh only the left half (`x <= 0`) and `skin.worker.ts` mirrors it during slab merging (the whale's skin worker builds only the hem curve, not the full shape). The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts.
 - Helpers both references carried identical copies of (noise, smoothstep, mesh repair)
   live once in `kit/shape-math.ts`; each hat keeps its own smooth-min and normalise,
   which differ between them.
@@ -50,9 +48,10 @@ for close-up views.
 ## When fur simulates
 
 A hat on its stand does not simulate: once settled it costs nothing per frame. The
-references' idle wind gust freezes there on purpose. A worn hat simulates every frame;
-any hat that was just moved settles for 120 frames (long enough for a pompom's swing to
-die out), then stops.
+references' idle wind gust freezes there on purpose. A worn hat simulates every frame
+(all of its strand systems batched into one compute submit);
+any hat that was just moved settles for 2 seconds (long enough for a pompom's swing to
+die out regardless of display refresh rate), then stops.
 Freezing also keeps the stands' facility shadows from re-rendering every frame.
 
 What reaches the coat is the effective gravity in the hat's frame: world gravity
@@ -179,16 +178,20 @@ The facility shadow proxies draw source geometry with their own material, which 
 place GPU strands, so fur meshes are marked `userData.facilityShadow=false` and left
 out (they would otherwise also gain the raised-surface occlusion in their shader).
 Fur-only pompoms would then cast just their small cores: each core tagged with
-`furRadius` carries a sphere of most of the fur's reach on a layer the camera does not
-draw. A worn hat travels, so the stands register with her whole usual play area as
-their shadow envelope.
+`furRadius` is excluded (`facilityShadow=false`) and carries a sphere of most of the
+fur's reach on a layer the camera does not draw. Flush embroidery patches and the
+whale's recessed eyes are marked `userData.facilityShadowCaster=false` so they still
+receive raised-surface shadows without casting redundant proxy geometry, and all
+hat-stand meshes opt out of jelly caustics (`receiveCaustics=false`). A worn hat
+travels, so the stands register with her whole usual play area as their shadow envelope.
 
 ## Loading
 
 The hats build concurrently with her model behind the first-visit loading card, each
-plush hat on half the spare cores. The coats are laid and settled when the stands are
-constructed, so the first-visit warm-up compiles everything with the hats already in
-place.
+plush hat on half the spare cores, with all independent whale jobs queued upfront so
+workers stay busy. The coats are laid and settled in one fused/batched GPU compute
+submit when the stands are constructed, so the first-visit warm-up compiles everything
+with the hats already in place.
 
 ## The steel bowl
 

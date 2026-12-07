@@ -1,5 +1,6 @@
-import { Quaternion, Vector3 } from 'three/webgpu';
+import { Quaternion, Vector3, type ComputeNode } from 'three/webgpu';
 import type { HatBuild, Splay } from './kit/hat-build.ts';
+import { settleStrandBatch, stepStrandBatch } from './kit/strands.ts';
 
 /** The references' per-step gravity on a strand, in hat units. */
 const STRAND_GRAVITY=6e-4;
@@ -8,8 +9,8 @@ const GRAVITY=9.81;
 const ACCEL_SMOOTHING=.05;
 /** Effective gravity is limited to this many g, so a teleport cannot fling the coat. */
 const MAX_G=3;
-/** Frames the fur and hanging parts keep moving after a hat stops being carried: long enough for a swing to die out. */
-const SETTLE_FRAMES=120;
+/** Seconds the fur and hanging parts keep moving after a hat stops being carried: long enough for a swing to die out at any display refresh rate. */
+const SETTLE_SECONDS=2;
 
 /**
  * Drives one hat's fur and hanging parts from how its root actually moves. Strands are
@@ -20,6 +21,7 @@ const SETTLE_FRAMES=120;
  */
 export class HatMotion {
   private readonly hat:HatBuild;
+  private readonly simNodes:ComputeNode[];
   private readonly position=new Vector3();
   private readonly previous=new Vector3();
   private readonly velocity=new Vector3();
@@ -31,18 +33,30 @@ export class HatMotion {
   private settling=0;
   private time=0;
 
-  constructor(hat:HatBuild) {this.hat=hat;}
-
-  /** Lay the coat at rest for an upright hat (load and reset). */
-  settle(steps:number,splay?:Splay) {
-    this.gravity.set(0,-1,0);this.apply();
-    this.hat.settle(this.gravity,splay);
-    for(const system of this.hat.systems){system.rest();system.step(steps);}
-    this.cut();
+  constructor(hat:HatBuild) {
+    this.hat=hat;
+    this.simNodes=hat.systems.map(system=>system.simNode);
   }
 
-  /** The hat was put somewhere new: forget its motion and let it come to rest there. */
-  moved() {this.cut();this.settling=SETTLE_FRAMES;}
+  /** True while this hat still has an active settle timer on its stand. */
+  get isSettling() {return this.settling>0;}
+
+  /** Prepare upright rest uniforms/hangers without dispatching GPU work yet (for batched initial settle). */
+  prepareSettle(splay?:Splay) {
+    this.gravity.set(0,-1,0);this.apply();
+    this.hat.settle(this.gravity,splay);
+    this.cut();this.settling=0;
+    return this.hat.systems;
+  }
+
+  /** Lay the coat at rest for an upright hat in one batched compute submit (reset). */
+  settle(steps:number,splay?:Splay) {
+    const systems=this.prepareSettle(splay);
+    settleStrandBatch([{systems,steps}]);
+  }
+
+  /** The hat was put somewhere new: forget its motion (and pendulum history) and let it come to rest there. */
+  moved() {this.cut();this.hat.cut();this.settling=SETTLE_SECONDS;}
 
   /**
    * After the hat's world matrix is current. `carried` keeps it simulating every frame;
@@ -50,7 +64,7 @@ export class HatMotion {
    */
   update(dt:number,carried:boolean,splay?:Splay) {
     if(!carried&&this.settling<=0)return;
-    if(!carried)this.settling--;
+    if(!carried)this.settling=Math.max(0,this.settling-dt);
     this.time+=dt;
     const root=this.hat.root;
     root.matrixWorld.decompose(this.position,this.inverse,this.scale);
@@ -71,7 +85,7 @@ export class HatMotion {
     this.gravity.applyQuaternion(this.inverse);
     this.apply();
     this.hat.update(dt,this.time,this.gravity,splay);
-    for(const system of this.hat.systems)system.step();
+    stepStrandBatch(this.hat.systems,this.simNodes);
   }
 
   private apply() {

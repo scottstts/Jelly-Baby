@@ -44,15 +44,22 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
   const S = lionSculpt();
   const pool = new WorkerPool(() => new Worker(new URL('./build.worker.js', import.meta.url), { type: 'module', name: 'lion-hat' }), workers, { sculpt: hoodFit() });
   try {
-    const G = skinGrid(SKIN_RES), nSlab = Math.max(workers, 6);
-    const slabP = Array.from({ length: nSlab }, (_, k) => pool.run<Slab>('slab', { h: SKIN_RES, i0: Math.round(G.nx * k / nSlab), i1: Math.round(G.nx * (k + 1) / nSlab) }));
+    // The lion skin is X-symmetric: mesh the left half (0..halfNx+1 for the x=0 seam) and mirror.
+    const G = skinGrid(SKIN_RES), halfNx = G.nx >> 1, nSlab = Math.max(workers, 4);
+    const slabP = Array.from({ length: nSlab }, (_, k) => pool.run<Slab>('slab', {
+      h: SKIN_RES, i0: Math.round(halfNx * k / nSlab), i1: k === nSlab - 1 ? halfNx + 1 : Math.round(halfNx * (k + 1) / nSlab),
+    }));
     const featP = FEATURE_JOBS.map(job => pool.run<Feature | null>('feature', { job }));
     const sdfVoxel = .25, sdfPad = 2.5, nzSdf = Math.ceil((BOUNDS.max[2] - BOUNDS.min[2] + 2 * sdfPad) / sdfVoxel) + 1, nSdf = 4;
     const sdfP = Array.from({ length: nSdf }, (_, k) => pool.run<SdfPart>('sdf', { voxel: sdfVoxel, pad: sdfPad, k0: Math.floor(nzSdf * k / nSdf), k1: Math.floor(nzSdf * (k + 1) / nSdf) }));
     const statics = scaled(STATIC_POMS, furDensity), hang = scaled(HANG_POM, furDensity);
     const pomP = [pool.run<StrandRoots>('pom', { list: statics, seed: 21 }), pool.run<StrandRoots>('pom', { list: hang, seed: 39 }), pool.run<StrandRoots>('pom', { list: hang, seed: 41 })];
 
-    const { skin } = await mergeInWorker<{ skin: LionSkin }>(new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'lion-hat-skin' }), await Promise.all(slabP));
+    // Await slabs before spawning the skin worker so a slab failure cannot leak it.
+    const slabs = await Promise.all(slabP);
+    const { skin } = await mergeInWorker<{ skin: LionSkin }>(
+      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'lion-hat-skin' }), slabs, { mirrorX: { nx: G.nx } },
+    );
     const featRes = (await Promise.all(featP)).filter((f): f is Feature => f !== null);
     const masks = featRes.filter(f => f.mask).map(f => f.mask);
     const opts = { densityWhite: 800 * furDensity, densityBlue: 600 * furDensity, maxWhite: Math.round(13e5 * furDensity), maxBlue: Math.round(9e5 * furDensity) };
@@ -77,9 +84,12 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     const root = new THREE.Group();root.name = 'lion-hat';
     const skinMesh = new THREE.Mesh(g, lionSkinMaterial(S));skinMesh.name = 'lion-hat-skin';
     root.add(skinMesh);
+    const textures: THREE.Texture[] = [];
     featRes.forEach(f => {
-      const m = new THREE.Mesh(geometryFromArrays(f.arrays), embroideryMaterial(f.R));
-      m.name = f.name;root.add(m);
+      const built = embroideryMaterial(f.R);
+      const m = new THREE.Mesh(geometryFromArrays(f.arrays), built.material);
+      m.name = f.name;m.userData.facilityShadowCaster = false;
+      root.add(m);textures.push(...built.textures);
     });
 
     const sdfTex = new THREE.Data3DTexture(field.half, field.dims[0], field.dims[1], field.dims[2]);
@@ -113,15 +123,20 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
        */
       update(dt: number, t: number, gravity: THREE.Vector3, splay?: Splay) {accessories.update(dt, t, gravity, splay);},
       settle(gravity: THREE.Vector3, splay?: Splay) {accessories.settle(gravity, splay);},
+      cut() {accessories.cut();},
       dispose() {
         for(const s of systems)s.dispose();
         sdfTex.dispose();
+        for(const t of textures)t.dispose();
+        const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
         root.traverse(object => {
           if(object instanceof THREE.Mesh && !systems.some(s => s.mesh === object)) {
-            object.geometry.dispose();
-            for(const material of Array.isArray(object.material) ? object.material : [object.material])material.dispose();
+            geometries.add(object.geometry);
+            for(const material of Array.isArray(object.material) ? object.material : [object.material])materials.add(material);
           }
         });
+        geometries.forEach(geometry => geometry.dispose());
+        materials.forEach(material => material.dispose());
       },
     };
   } finally {

@@ -4,7 +4,7 @@
  * unchanged from refs/whale-hat.html; units are the reference's, origin at the body centre.
  */
 import { CUTS, FIN, PROFILES } from './shape-data.ts';
-import { clamp, cross3, meshStats, mix, splitNonManifold, sstep, vnoise3, type Vec } from '../kit/shape-math.ts';
+import { clamp, cross3, mix, splitNonManifold, sstep, vnoise3, type Vec } from '../kit/shape-math.ts';
 
 /** One worker-meshed skin slab: vertex keys and data (two region channels), faces as keys. */
 export type WhaleSlab = { keys: ArrayLike<number>; pos: Float32Array; nrm: Float32Array; regA: Float32Array; regB: Float32Array; faces: ArrayLike<number> };
@@ -24,6 +24,29 @@ const norm3 = (v: Vec) => {
   ];
 };
 const dot3 = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** The whale's eyes: centre (mirrored ±X), radius, and socket ellipsoid (hat units). */
+const WHALE_EYE = {
+  c: [
+    4.9,
+    3.85,
+    5.05
+  ],
+  R: 1.85,
+  socket: [
+    4.9,
+    3.85,
+    6.75
+  ],
+  sr: [
+    2.15,
+    2.25,
+    1.15
+  ]
+};
+/** The hem curve y(z), needed by skin quilting without constructing the full shape. */
+function makeHemY() {
+  return pl(CUTS.hem.slice().sort((a, b) => a[0] - b[0]));
+}
 /** The skin meshing volume, hat units. */
 const BOUNDS = { min: [-16.5, -9.6, -9.6], max: [16.5, 11, 9.6] };
 const PARAMS = {
@@ -181,24 +204,7 @@ function makeShape(P = PARAMS) {
     let ax = Math.abs(x), ys = pipeSide(clamp(z, FIN.pipeSide[FIN.pipeSide.length - 1][0], FIN.pipeSide[0][0])), yf = 1.5 + .11 * (13.2 - ax), w = sstep(.6, 2.2, z);
     return y - mix(ys, yf, w);
   }
-  let EYE = {
-    c: [
-      4.9,
-      3.85,
-      5.05
-    ],
-    R: 1.85,
-    socket: [
-      4.9,
-      3.85,
-      6.75
-    ],
-    sr: [
-      2.15,
-      2.25,
-      1.15
-    ]
-  };
+  let EYE = WHALE_EYE;
   function socket(x: number, y: number, z: number) {
     let s = EYE.socket;
     return sdEllipsoid(Math.abs(x) - s[0], y - s[1], z - s[2], EYE.sr[0], EYE.sr[1], EYE.sr[2]);
@@ -436,29 +442,73 @@ function grid(S: { BOUNDS: { min: Vec; max: Vec } }, h: number) {
     nz: Math.ceil((B.max[2] - B.min[2]) / h)
   };
 }
-function quilt(S: WhaleShape, x: number, y: number, z: number) {
+function quilt(S: Pick<WhaleShape, 'hemY'>, x: number, y: number, z: number) {
   let u = Math.atan2(x, z + .5) / .27 + .5, du = Math.abs(u - Math.round(u)), yh = S.hemY(Math.min(z, 4)), seamY = yh + 1.05, dv = Math.abs(y - seamY), pv = 1 - Math.exp(-(du * du) / .01), ph = 1 - Math.exp(-(dv * dv) / .012), band = y < seamY ? ph * (.85 + .15 * sstep(yh, yh + .5, y)) : pv * ph, wrinkle = .025 * vnoise3(x * 1.9, y * 2.1, z * 1.9);
   return .3 * Math.pow(band, .6) + wrinkle * band;
 }
-function mergeSkin(S: WhaleShape, slabs: WhaleSlab[]) {
+function mergeSkin(S: Pick<WhaleShape, 'hemY'>, slabs: WhaleSlab[], mirrorX?: { nx: number }) {
   let nv = 0, nf = 0;
-  for (let s of slabs) nv += s.keys.length, nf += s.faces.length;
-  let P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), RA = new Float32Array(nv * 4), RB = new Float32Array(nv * 4), map = new Map(), o = 0;
-  for (let s of slabs) {
-    P.set(s.pos, o * 3), N.set(s.nrm, o * 3), RA.set(s.regA, o * 4), RB.set(s.regB, o * 4);
-    for (let k = 0; k < s.keys.length; k++) map.set(s.keys[k], o + k);
-    o += s.keys.length;
-  }
-  let idx = new Uint32Array(nf), f = 0, missing = 0;
-  for (let s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
-    let a = map.get(s.faces[k]), b = map.get(s.faces[k + 1]), c = map.get(s.faces[k + 2]);
-    if (a === void 0 || b === void 0 || c === void 0) {
-      missing++;
-      continue;
+  let P: Float32Array, N: Float32Array, RA: Float32Array, RB: Float32Array, I: Uint32Array, missing = 0;
+  if (mirrorX) {
+    const nx = mirrorX.nx, halfNx = nx >> 1;
+    let nvHalf = 0;
+    for (let s of slabs) for (let k = 0; k < s.keys.length; k++) if (s.keys[k] % nx < halfNx) nvHalf++;
+    nv = nvHalf * 2;
+    P = new Float32Array(nv * 3); N = new Float32Array(nv * 3); RA = new Float32Array(nv * 4); RB = new Float32Array(nv * 4);
+    const map = new Map<number, number>();
+    let o = 0;
+    for (let s of slabs) {
+      for (let k = 0; k < s.keys.length; k++) {
+        const key = s.keys[k], i = key % nx;
+        if (i >= halfNx) continue;
+        const id = o, mid = o + nvHalf;
+        map.set(key, id); map.set((nx - 1 - i) + (key - i), mid);
+        P[id * 3] = s.pos[k * 3]; P[id * 3 + 1] = s.pos[k * 3 + 1]; P[id * 3 + 2] = s.pos[k * 3 + 2];
+        N[id * 3] = s.nrm[k * 3]; N[id * 3 + 1] = s.nrm[k * 3 + 1]; N[id * 3 + 2] = s.nrm[k * 3 + 2];
+        RA[id * 4] = s.regA[k * 4]; RA[id * 4 + 1] = s.regA[k * 4 + 1]; RA[id * 4 + 2] = s.regA[k * 4 + 2]; RA[id * 4 + 3] = s.regA[k * 4 + 3];
+        RB[id * 4] = s.regB[k * 4]; RB[id * 4 + 1] = s.regB[k * 4 + 1]; RB[id * 4 + 2] = s.regB[k * 4 + 2]; RB[id * 4 + 3] = s.regB[k * 4 + 3];
+        P[mid * 3] = -s.pos[k * 3]; P[mid * 3 + 1] = s.pos[k * 3 + 1]; P[mid * 3 + 2] = s.pos[k * 3 + 2];
+        N[mid * 3] = -s.nrm[k * 3]; N[mid * 3 + 1] = s.nrm[k * 3 + 1]; N[mid * 3 + 2] = s.nrm[k * 3 + 2];
+        RA[mid * 4] = s.regA[k * 4]; RA[mid * 4 + 1] = s.regA[k * 4 + 1]; RA[mid * 4 + 2] = s.regA[k * 4 + 2]; RA[mid * 4 + 3] = s.regA[k * 4 + 3];
+        RB[mid * 4] = s.regB[k * 4]; RB[mid * 4 + 1] = s.regB[k * 4 + 1]; RB[mid * 4 + 2] = s.regB[k * 4 + 2]; RB[mid * 4 + 3] = s.regB[k * 4 + 3];
+        o++;
+      }
     }
-    idx[f++] = a, idx[f++] = b, idx[f++] = c;
+    for (let s of slabs) nf += s.faces.length * 2;
+    const idx = new Uint32Array(nf); let f = 0;
+    for (let s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
+      const ka = s.faces[k], kb = s.faces[k + 1], kc = s.faces[k + 2];
+      const ia = ka % nx, ib = kb % nx, ic = kc % nx;
+      if (ia >= halfNx && ib >= halfNx && ic >= halfNx) continue;
+      const a = map.get(ka), b = map.get(kb), c = map.get(kc);
+      if (a === void 0 || b === void 0 || c === void 0) { missing++; continue; }
+      idx[f++] = a; idx[f++] = b; idx[f++] = c;
+      if (ia < halfNx && ib < halfNx && ic < halfNx) {
+        idx[f++] = a + nvHalf; idx[f++] = c + nvHalf; idx[f++] = b + nvHalf;
+      }
+    }
+    I = idx.subarray(0, f);
+  } else {
+    for (let s of slabs) nv += s.keys.length, nf += s.faces.length;
+    P = new Float32Array(nv * 3); N = new Float32Array(nv * 3); RA = new Float32Array(nv * 4); RB = new Float32Array(nv * 4);
+    const map = new Map<number, number>();
+    let o = 0;
+    for (let s of slabs) {
+      P.set(s.pos, o * 3), N.set(s.nrm, o * 3), RA.set(s.regA, o * 4), RB.set(s.regB, o * 4);
+      for (let k = 0; k < s.keys.length; k++) map.set(s.keys[k], o + k);
+      o += s.keys.length;
+    }
+    const idx = new Uint32Array(nf); let f = 0;
+    for (let s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
+      let a = map.get(s.faces[k]), b = map.get(s.faces[k + 1]), c = map.get(s.faces[k + 2]);
+      if (a === void 0 || b === void 0 || c === void 0) {
+        missing++;
+        continue;
+      }
+      idx[f++] = a, idx[f++] = b, idx[f++] = c;
+    }
+    I = idx.subarray(0, f);
   }
-  let I = idx.subarray(0, f);
   for (let i = 0; i < nv; i++) {
     if (RA[i * 4 + 1] < .5) continue;
     let q = quilt(S, P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
@@ -493,7 +543,6 @@ function mergeSkin(S: WhaleShape, slabs: WhaleSlab[]) {
     regA: fix.attrs[1],
     regB: fix.attrs[2],
     indices: fix.mesh.indices,
-    stats: meshStats(fix.mesh),
     missing,
     split: fix.split
   } : {
@@ -502,10 +551,6 @@ function mergeSkin(S: WhaleShape, slabs: WhaleSlab[]) {
     regA: RA,
     regB: RB,
     indices: I,
-    stats: meshStats({
-      positions: P,
-      indices: I
-    }),
     missing,
     split: 0
   };
@@ -523,4 +568,4 @@ function faceNormalsAccum(P: Float32Array, I: ArrayLike<number>, nv: number) {
   return fn;
 }
 
-export { makeShape, grid, mergeSkin, norm3, dot3, BOUNDS };
+export { makeShape, makeHemY, WHALE_EYE, grid, mergeSkin, norm3, dot3, BOUNDS };

@@ -88,7 +88,7 @@ export class LoadingScreen {
     this.gate=new AbortController();
     const signal=this.gate.signal;
     return new Promise<void>(resolve=>{
-      const enter=()=>{this.gate?.abort();this.gate=undefined;this.enterButton.tabIndex=-1;resolve();};
+      const enter=()=>{this.gate?.abort();this.gate=undefined;this.enterButton.tabIndex=-1;this.enterButton.blur();resolve();};
       this.root.addEventListener('click',enter,{signal});
       // Capture keys before the game's window listeners: nothing but entering
       // happens while the card is up.
@@ -100,7 +100,10 @@ export class LoadingScreen {
     });
   }
 
-  hide() {this.root.classList.add('hidden');}
+  hide() {
+    this.root.classList.add('hidden');
+    if(document.activeElement instanceof HTMLElement&&this.root.contains(document.activeElement))document.activeElement.blur();
+  }
 
   fail(diagnostics:string) {
     this.gate?.abort();this.gate=undefined;this.booting=false;

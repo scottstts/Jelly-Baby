@@ -150,6 +150,7 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   const uWind = uniform(o.wind ?? 6e-4);
   const uWave = uniform(o.wave), uWaveFreq = uniform(o.waveFreq), uDroop = uniform(o.droop);
   const uImpulse = uniform(new THREE.Vector3());
+  const uSettleSteps = uniform(0, 'int');
   const sdf = o.sdf ?? null;
   let sdfAt:((p:Vec3)=>Float)|null = null, sdfE = 0;
   if(sdf) {
@@ -158,34 +159,15 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
     sdfAt = (p:Vec3) => texture3D(sdf.texture, p.sub(uSdfMin).div(uSdfSize)).level(float(0)).r;
   }
 
-  const restPose = Fn(() => {
-    const s = int(instanceIndex), base = s.mul(P);
-    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
-    const { root, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
-    const segLen = rd.w.div(P - 1).toVar(), point = root.toVar();
+  const stepStrand = (base:Node<'int'>, root:Vec3, N:Vec3, D:Vec3, E1:Vec3, E2:Vec3, Gp:Vec3, phase:Float, segLen:Float, gust:Float) => {
     posBuf.element(base).assign(vec4(root, 1));prevBuf.element(base).assign(vec4(root, 1));
-    Loop({ start: 1, end: P, type: 'int', condition: '<' }, ({ i }) => {
-      const t = float(i).div(P - 1);
-      point.addAssign(restDirection(D, E1, E2, Gp, nd.w, t, uWave, uWaveFreq, uDroop).mul(segLen));
-      posBuf.element(base.add(i)).assign(vec4(point, 1));prevBuf.element(base.add(i)).assign(vec4(point, 1));
-    });
-  })().compute(S);
-
-  const simNode = Fn(() => {
-    const s = int(instanceIndex), base = s.mul(P);
-    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
-    const { root, N, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
-    const segLen = rd.w.div(P - 1).toVar();
-    posBuf.element(base).assign(vec4(root, 1));prevBuf.element(base).assign(vec4(root, 1));
-    const gust = sin(time.mul(.9).add(root.x.mul(.35)).add(root.y.mul(.21))).mul(.5).add(.5)
-      .mul(sin(time.mul(.31).add(root.z.mul(.27))).mul(.5).add(.5));
     const parent = root.toVar();
     Loop({ start: 1, end: P, type: 'int', condition: '<' }, ({ i }) => {
       const idx = base.add(i), t = float(i).div(P - 1);
       const p = posBuf.element(idx).xyz.toVar(), pp = prevBuf.element(idx).xyz;
       const newP = p.add(p.sub(pp).mul(uDamping)).add(uGravity.mul(t)).add(uImpulse.mul(t)).toVar();
       newP.addAssign(vec3(.6, .15, .4).mul(uWind.mul(gust).mul(t)));
-      const target = parent.add(restDirection(D, E1, E2, Gp, nd.w, t, uWave, uWaveFreq, uDroop).mul(segLen));
+      const target = parent.add(restDirection(D, E1, E2, Gp, phase, t, uWave, uWaveFreq, uDroop).mul(segLen));
       newP.assign(mix(newP, target, mix(uStiffRoot, uStiffTip, t)));
       const hgt = dot(newP.sub(root), N), minH = segLen.mul(float(i)).mul(.18);
       If(hgt.lessThan(minH), () => {newP.addAssign(N.mul(minH.sub(hgt)));});
@@ -205,6 +187,35 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
       }
       prevBuf.element(idx).assign(vec4(p, 1));posBuf.element(idx).assign(vec4(newP, 1));parent.assign(newP);
     });
+  };
+
+  /** Write rest pose and run `uSettleSteps` Verlet steps in one compute dispatch. */
+  const settleNode = Fn(() => {
+    const s = int(instanceIndex), base = s.mul(P);
+    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
+    const { root, N, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
+    const segLen = rd.w.div(P - 1).toVar(), point = root.toVar();
+    posBuf.element(base).assign(vec4(root, 1));prevBuf.element(base).assign(vec4(root, 1));
+    Loop({ start: 1, end: P, type: 'int', condition: '<' }, ({ i }) => {
+      const t = float(i).div(P - 1);
+      point.addAssign(restDirection(D, E1, E2, Gp, nd.w, t, uWave, uWaveFreq, uDroop).mul(segLen));
+      posBuf.element(base.add(i)).assign(vec4(point, 1));prevBuf.element(base.add(i)).assign(vec4(point, 1));
+    });
+    const gust = sin(time.mul(.9).add(root.x.mul(.35)).add(root.y.mul(.21))).mul(.5).add(.5)
+      .mul(sin(time.mul(.31).add(root.z.mul(.27))).mul(.5).add(.5));
+    Loop({ start: 0, end: uSettleSteps, type: 'int', condition: '<' }, () => {
+      stepStrand(base, root, N, D, E1, E2, Gp, nd.w, segLen, gust);
+    });
+  })().compute(S);
+
+  const simNode = Fn(() => {
+    const s = int(instanceIndex), base = s.mul(P);
+    const rd = rootBuf.element(s), nd = nrmBuf.element(s), dd = dirBuf.element(s);
+    const { root, N, D, E1, E2, Gp } = strandFrame(uModel, rd, nd, dd);
+    const segLen = rd.w.div(P - 1).toVar();
+    const gust = sin(time.mul(.9).add(root.x.mul(.35)).add(root.y.mul(.21))).mul(.5).add(.5)
+      .mul(sin(time.mul(.31).add(root.z.mul(.27))).mul(.5).add(.5));
+    stepStrand(base, root, N, D, E1, E2, Gp, nd.w, segLen, gust);
   })().compute(S);
 
   const geo = new THREE.InstancedBufferGeometry(), vcount = P * 2;
@@ -265,13 +276,38 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = o.name ?? 'fur';
   return {
-    mesh, count: S,
-    uniforms: { uModel, uDamping, uGravity, uStiffRoot, uStiffTip, uWind, uImpulse, uWidth },
-    /** Lay every strand along its rest pose (also after `uModel` jumps). */
-    rest() {renderer.compute(restPose);},
+    mesh, count: S, renderer, simNode, settleNode,
+    uniforms: { uModel, uDamping, uGravity, uStiffRoot, uStiffTip, uWind, uImpulse, uWidth, uSettleSteps },
+    /** Lay every strand along its rest pose and run `steps` settle iterations in one dispatch. */
+    rest(steps = 0) {uSettleSteps.value = steps;renderer.compute(settleNode);},
     step(n = 1) {for(let k = 0; k < n; k++)renderer.compute(simNode);},
-    dispose() {geo.dispose();mat.dispose();},
+    dispose() {
+      settleNode.dispose();simNode.dispose();geo.dispose();mat.dispose();
+      const attributes = (renderer as unknown as { _attributes?: { delete(a:THREE.BufferAttribute):void } })._attributes;
+      if(attributes)for(const buf of [rootBuf, nrmBuf, dirBuf, posBuf, prevBuf])attributes.delete(buf.value);
+    },
   };
+}
+
+/** Dispatch one compute submit for a batch of strand systems' single-step passes. */
+export function stepStrandBatch(systems:readonly StrandSystem[], nodes?:THREE.ComputeNode[]) {
+  if(!systems.length)return;
+  const list = nodes ?? systems.map(s => s.simNode);
+  systems[0].renderer.compute(list);
+}
+
+/** Settle multiple strand systems (each with its own step count) in a single GPU submit. */
+export function settleStrandBatch(groups:readonly { systems:readonly StrandSystem[]; steps:number }[]) {
+  const nodes:THREE.ComputeNode[] = [];
+  let renderer:THREE.WebGPURenderer | null = null;
+  for(const { systems, steps } of groups) {
+    for(const system of systems) {
+      system.uniforms.uSettleSteps.value = steps;
+      nodes.push(system.settleNode);
+      renderer ??= system.renderer;
+    }
+  }
+  if(renderer && nodes.length)renderer.compute(nodes);
 }
 
 /** Concatenate the worker's per-split strand roots into one set. */

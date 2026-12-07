@@ -14,5 +14,7 @@ export type HatBuild={
   /** Hanging parts; `gravity` is the effective gravity in the hat's frame. */
   update(dt:number,time:number,gravity:Vector3,splay?:Splay):void;
   settle(gravity:Vector3,splay?:Splay):void;
+  /** Forget prior pivot motion when the hat teleports between head and stand. */
+  cut():void;
   dispose():void;
 };

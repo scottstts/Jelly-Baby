@@ -7,7 +7,7 @@
  * further back than the reference's.
  */
 import { FITTED } from './fitted.ts';
-import { clamp, cross3, meshStats, mix, splitNonManifold, sstep, vnoise3, type Vec } from '../kit/shape-math.ts';
+import { clamp, cross3, mix, splitNonManifold, sstep, vnoise3, type Vec } from '../kit/shape-math.ts';
 
 /** The closest point on a tube, filled in when a tube field is asked for it. */
 type TubeHit = { s?: number; q?: Vec; r?: number; tan?: Vec };
@@ -1000,10 +1000,10 @@ function defaultTubes() {
     }
   ];
 }
-/** Meshing bounds. The fitted hood (head-fit.ts) reaches further back than the reference's -14. */
+/** Meshing bounds. X is an exact multiple of 0.13 (131×0.13) so the grid mirrors cleanly across x = 0; Z reaches -20.5 for the fitted hood (head-fit.ts). */
 const BOUNDS = {
-  min: [-17, -12.5, -20.5],
-  max: [17, 19.5, 13.5]
+  min: [-17.03, -12.5, -20.5],
+  max: [17.03, 19.5, 13.5]
 };
 function quiltHeight(S: Sculpt, x: number, y: number, z: number, opts?: { panel?: boolean }) {
   const sArc = S.sOf(x, z);
@@ -1029,34 +1029,76 @@ function skinGrid(h = .13) {
     nz
   };
 }
-function mergeSkin(S: Sculpt, slabs: Slab[]) {
+function mergeSkin(S: Sculpt, slabs: Slab[], mirrorX?: { nx: number }) {
   let nv = 0, nf = 0;
-  for (const s of slabs) {
-    nv += s.keys.length;
-    nf += s.faces.length;
-  }
-  const P = new Float32Array(nv * 3), normals = new Float32Array(nv * 3), region = new Float32Array(nv * 4), map = /* @__PURE__ */ new Map();
-  let o = 0;
-  for (const s of slabs) {
-    P.set(s.pos, o * 3);
-    normals.set(s.nrm, o * 3);
-    region.set(s.reg, o * 4);
-    for (let k = 0; k < s.keys.length; k++) map.set(s.keys[k], o + k);
-    o += s.keys.length;
-  }
-  const idx = new Uint32Array(nf);
-  let f = 0, missing = 0;
-  for (const s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
-    const a = map.get(s.faces[k]), b = map.get(s.faces[k + 1]), c = map.get(s.faces[k + 2]);
-    if (a === void 0 || b === void 0 || c === void 0) {
-      missing++;
-      continue;
+  let P: Float32Array, normals: Float32Array, region: Float32Array, I: Uint32Array, missing = 0;
+  if (mirrorX) {
+    const nx = mirrorX.nx, halfNx = nx >> 1;
+    let nvHalf = 0;
+    for (const s of slabs) for (let k = 0; k < s.keys.length; k++) if (s.keys[k] % nx < halfNx) nvHalf++;
+    nv = nvHalf * 2;
+    P = new Float32Array(nv * 3); normals = new Float32Array(nv * 3); region = new Float32Array(nv * 4);
+    const map = new Map<number, number>();
+    let o = 0;
+    for (const s of slabs) {
+      for (let k = 0; k < s.keys.length; k++) {
+        const key = s.keys[k], i = key % nx;
+        if (i >= halfNx) continue;
+        const id = o, mid = o + nvHalf;
+        map.set(key, id); map.set((nx - 1 - i) + (key - i), mid);
+        P[id * 3] = s.pos[k * 3]; P[id * 3 + 1] = s.pos[k * 3 + 1]; P[id * 3 + 2] = s.pos[k * 3 + 2];
+        normals[id * 3] = s.nrm[k * 3]; normals[id * 3 + 1] = s.nrm[k * 3 + 1]; normals[id * 3 + 2] = s.nrm[k * 3 + 2];
+        region[id * 4] = s.reg[k * 4]; region[id * 4 + 1] = s.reg[k * 4 + 1]; region[id * 4 + 2] = s.reg[k * 4 + 2]; region[id * 4 + 3] = s.reg[k * 4 + 3];
+        P[mid * 3] = -s.pos[k * 3]; P[mid * 3 + 1] = s.pos[k * 3 + 1]; P[mid * 3 + 2] = s.pos[k * 3 + 2];
+        normals[mid * 3] = -s.nrm[k * 3]; normals[mid * 3 + 1] = s.nrm[k * 3 + 1]; normals[mid * 3 + 2] = s.nrm[k * 3 + 2];
+        region[mid * 4] = s.reg[k * 4]; region[mid * 4 + 1] = s.reg[k * 4 + 1]; region[mid * 4 + 2] = s.reg[k * 4 + 2]; region[mid * 4 + 3] = s.reg[k * 4 + 3];
+        o++;
+      }
     }
-    idx[f++] = a;
-    idx[f++] = b;
-    idx[f++] = c;
+    for (const s of slabs) nf += s.faces.length * 2;
+    const idx = new Uint32Array(nf); let f = 0;
+    for (const s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
+      const ka = s.faces[k], kb = s.faces[k + 1], kc = s.faces[k + 2];
+      const ia = ka % nx, ib = kb % nx, ic = kc % nx;
+      if (ia >= halfNx && ib >= halfNx && ic >= halfNx) continue;
+      const a = map.get(ka), b = map.get(kb), c = map.get(kc);
+      if (a === void 0 || b === void 0 || c === void 0) { missing++; continue; }
+      idx[f++] = a; idx[f++] = b; idx[f++] = c;
+      if (ia < halfNx && ib < halfNx && ic < halfNx) {
+        idx[f++] = a + nvHalf; idx[f++] = c + nvHalf; idx[f++] = b + nvHalf;
+      }
+    }
+    I = idx.subarray(0, f);
+  } else {
+    for (const s of slabs) {
+      nv += s.keys.length;
+      nf += s.faces.length;
+    }
+    P = new Float32Array(nv * 3); normals = new Float32Array(nv * 3); region = new Float32Array(nv * 4);
+    const map = new Map<number, number>();
+    let o = 0;
+    for (const s of slabs) {
+      P.set(s.pos, o * 3);
+      normals.set(s.nrm, o * 3);
+      region.set(s.reg, o * 4);
+      for (let k = 0; k < s.keys.length; k++) map.set(s.keys[k], o + k);
+      o += s.keys.length;
+    }
+    const idx = new Uint32Array(nf);
+    let f = 0;
+    for (const s of slabs) for (let k = 0; k < s.faces.length; k += 3) {
+      const a = map.get(s.faces[k]), b = map.get(s.faces[k + 1]), c = map.get(s.faces[k + 2]);
+      if (a === void 0 || b === void 0 || c === void 0) {
+        missing++;
+        continue;
+      }
+      idx[f++] = a;
+      idx[f++] = b;
+      idx[f++] = c;
+    }
+    I = idx.subarray(0, f);
   }
-  const I = idx.subarray(0, f), n = nv;
+  const n = nv;
   for (let i = 0; i < n; i++) {
     const w = region[i * 4 + 1];
     if (w <= .001) continue;
@@ -1118,7 +1160,6 @@ function mergeSkin(S: Sculpt, slabs: Slab[]) {
     indices: fix.mesh.indices,
     region: fix.attrs[1],
     quilt: fix.attrs[2],
-    stats: meshStats(fix.mesh),
     missing,
     split: fix.split
   };
@@ -1128,13 +1169,10 @@ function mergeSkin(S: Sculpt, slabs: Slab[]) {
     indices: I,
     region,
     quilt,
-    stats: meshStats({
-      positions: P,
-      indices: I
-    }),
     missing,
     split: 0
-  };}
+  };
+}
 
 
 export { makeSculpt, skinGrid, mergeSkin, norm3, curve1D, defaultTubes, BOUNDS };

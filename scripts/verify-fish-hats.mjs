@@ -129,6 +129,15 @@ assert(lionTasselBottom>.0035&&whalePomBottom>.0035,`tassels clear the floor (${
   const limited=new Pendulum(new Vector3(7.45,-8.45,4.25));limited.settle(gravity,{swing:[-Infinity,0]});
   for(let t=0;t<1;t+=dt)limited.update(dt,gravity,hat,{swing:[-Infinity,0]});
   assert(limited.swing<=0,'a contact limit holds the pompom');
+  // Teleporting the hat's orientation after cut() must not fling the pendulum.
+  const tele=new Pendulum(new Vector3(7.45,-8.45,4.25));gravity.set(0,-1,0);
+  hat.rotation.set(0,Math.PI/2,0);hat.updateMatrixWorld();
+  tele.settle(gravity);tele.update(dt,gravity,hat);tele.update(dt,gravity,hat);
+  hat.rotation.set(0,0,0);hat.updateMatrixWorld();
+  tele.cut();
+  let telePeak=0;
+  for(let t=0;t<.5;t+=dt){tele.update(dt,gravity,hat);telePeak=Math.max(telePeak,Math.abs(tele.swing),Math.abs(tele.tilt));}
+  assert(telePeak<1e-6,`cut() prevents orientation teleports from flinging pompoms (${telePeak})`);
 }
 
 // The jelly's rules: wear at the stands, swap there, take off away from them.

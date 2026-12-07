@@ -79,8 +79,11 @@ export class Pendulum {
     this.swing=Math.atan2(gravity.x,down);this.tilt=Math.atan2(-gravity.z,down);
     if(limits?.swing)this.swing=Math.min(limits.swing[1],Math.max(limits.swing[0],this.swing));
     if(limits?.back!==undefined)this.tilt=Math.min(limits.back,this.tilt);
-    this.swingVelocity=this.tiltVelocity=0;this.history=0;this.acceleration.set(0,0,0);
+    this.swingVelocity=this.tiltVelocity=0;this.cut();
   }
+
+  /** Forget prior pivot motion (on a teleport), keeping the current hang angle and swing. */
+  cut() {this.history=0;this.velocity.set(0,0,0);this.acceleration.set(0,0,0);}
 }
 
 /**

@@ -166,9 +166,11 @@ export class SurfaceShadows {
   }
 
   private register(source:THREE.Mesh,scene:THREE.Scene,receiveBaby:boolean) {
-    const proxy=new THREE.Mesh(source.geometry,this.material);
-    proxy.matrixAutoUpdate=false;proxy.frustumCulled=false;scene.add(proxy);
-    this.casters.push({source,proxy,version:-1});
+    if(source.userData.facilityShadowCaster!==false) {
+      const proxy=new THREE.Mesh(source.geometry,this.material);
+      proxy.matrixAutoUpdate=false;proxy.frustumCulled=false;scene.add(proxy);
+      this.casters.push({source,proxy,version:-1});
+    }
     let receiverTarget:THREE.RenderTarget|undefined;
     if(source.userData.curvedShadowReceiver){
       receiverTarget=this.facilityTarget.clone();

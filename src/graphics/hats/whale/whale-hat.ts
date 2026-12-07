@@ -36,12 +36,33 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
   const fur = { widthScale: 1 / furDensity }, dens = furDensity;
   const pool = new WorkerPool(() => new Worker(new URL('./build.worker.js', import.meta.url), { type: 'module', name: 'whale-hat' }), workers);
   try {
-    const G = grid({ BOUNDS }, SKIN_RES), nSlab = Math.max(workers * 2, 8);
-    const slabs = await Promise.all(Array.from({ length: nSlab }, (_, k) => pool.run<WhaleSlab>('slab', { h: SKIN_RES, i0: Math.round(G.nx * k / nSlab), i1: Math.round(G.nx * (k + 1) / nSlab) })));
+    // Queue all independent work upfront (longest indivisible job first) so workers never
+    // sit idle between stages. The whale skin is X-symmetric: mesh the left half and mirror.
+    const G = grid({ BOUNDS }, SKIN_RES), halfNx = G.nx >> 1, nSlab = Math.max(workers, 4);
+    const spoutP = pool.run<{ mesh: TubeArrays; roots: StrandRoots }>('spout', { density: dens });
+    const slabsP = Promise.all(Array.from({ length: nSlab }, (_, k) => pool.run<WhaleSlab>('slab', {
+      h: SKIN_RES, i0: Math.round(halfNx * k / nSlab), i1: k === nSlab - 1 ? halfNx + 1 : Math.round(halfNx * (k + 1) / nSlab),
+    })));
+    const trimP = pool.run<Trim>('trim', {});
     const patchesP = pool.run<number>('artCount', {}).then(n => Promise.all(Array.from({ length: n }, (_, i) => pool.run<WhalePatch>('patch', { i }))));
-    const trimP = pool.run<Trim>('trim', {}), spoutP = pool.run<{ mesh: TubeArrays; roots: StrandRoots }>('spout', { density: dens });
-    const merged = await mergeInWorker<{ skin: WhaleSkin; extra: { EYE: WhaleEye } }>(new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'whale-hat-skin' }), slabs);
+    const pomsP = Promise.all([-1, 1].map((sx, k) => pool.run<StrandRoots>('pom', { sx, n: Math.round(6e4 * dens), seed: 31 + k })));
+    const trimRootsP = trimP.then(trim => {
+      const trTrim = { centre: trim.centre, T: trim.T, E1: trim.E1, E2: trim.E2, length: trim.length, m: trim.m };
+      return Promise.all(Array.from({ length: workers }, (_, k) => pool.run<StrandRoots>('trimRoots', {
+        trim: trTrim, opts: { density: 3600 * dens, r: TRIM_RADIUS, split: [k, workers] },
+      })));
+    });
+    const mergedP = slabsP.then(slabs => mergeInWorker<{ skin: WhaleSkin; extra: { EYE: WhaleEye } }>(
+      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'whale-hat-skin' }), slabs, { mirrorX: { nx: G.nx } },
+    ));
+    const [merged, patches] = await Promise.all([mergedP, patchesP]);
     const skin = merged.skin, S = merged.extra;
+    const masks = patches.map(p => ({ view: p.view, mirror: p.mirror, ...p.mask }));
+    const skinArgs = { positions: skin.positions, normals: skin.normals, indices: skin.indices, regA: skin.regA, regB: skin.regB };
+    const srP = Promise.all(Array.from({ length: workers }, (_, k) => pool.run<{ blue: StrandRoots; white: StrandRoots }>('skinRoots', {
+      skin: skinArgs, masks, opts: { densityBlue: 900 * dens, densityWhite: 1100 * dens, split: [k, workers] },
+    })));
+
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(skin.positions, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(skin.normals, 3));
@@ -51,32 +72,25 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     g.computeBoundingSphere();
     const root = new THREE.Group();root.name = 'whale-hat';
     const skinMesh = new THREE.Mesh(g, whaleSkinMaterial());skinMesh.name = 'whale-hat-skin';
+    const textures: THREE.Texture[] = [];
     root.add(skinMesh, buildEyes(S));
+    for(const p of patches) {
+      const built = patchMesh(p);
+      root.add(built.group);textures.push(...built.textures);
+    }
     await yieldToPage();
 
-    const patches = await patchesP;
-    const masks = patches.map(p => ({ view: p.view, mirror: p.mirror, ...p.mask }));
-    for(const p of patches)root.add(patchMesh(p));
-    const trim = await trimP;
+    const [trim, spout] = await Promise.all([trimP, spoutP]);
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(trim.positions, 3));
     tg.setAttribute('normal', new THREE.BufferAttribute(trim.normals, 3));
     tg.setIndex(new THREE.BufferAttribute(trim.indices, 1));
     const trimMesh = new THREE.Mesh(tg, new THREE.MeshStandardNodeMaterial({ color: 14210262, roughness: .9 }));trimMesh.name = 'whale-hat-trim';
-    const spout = await spoutP;
     const hanging = buildHanging();
     root.add(trimMesh, spoutMesh(spout.mesh), hanging.group);
     await yieldToPage();
 
-    const skinArgs = { positions: skin.positions, normals: skin.normals, indices: skin.indices, regA: skin.regA, regB: skin.regB };
-    const sr = await Promise.all(Array.from({ length: workers }, (_, k) => pool.run<{ blue: StrandRoots; white: StrandRoots }>('skinRoots', {
-      skin: skinArgs, masks, opts: { densityBlue: 900 * dens, densityWhite: 1100 * dens, split: [k, workers] },
-    })));
-    const trTrim = { centre: trim.centre, T: trim.T, E1: trim.E1, E2: trim.E2, length: trim.length, m: trim.m };
-    const tr = await Promise.all(Array.from({ length: workers }, (_, k) => pool.run<StrandRoots>('trimRoots', {
-      trim: trTrim, opts: { density: 3600 * dens, r: TRIM_RADIUS, split: [k, workers] },
-    })));
-    const poms = await Promise.all([-1, 1].map((sx, k) => pool.run<StrandRoots>('pom', { sx, n: Math.round(6e4 * dens), seed: 31 + k })));
+    const [sr, tr, poms] = await Promise.all([srP, trimRootsP, pomsP]);
     const blue = concatRoots(sr.map(r => r.blue)), white = concatRoots(sr.map(r => r.white)), trimR = concatRoots(tr);
     const systems = [
       createStrands(renderer, blue, {
@@ -111,6 +125,7 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     const pose = (h: WhaleHanger, k: number) => {
       h.pivot.rotation.set(h.pendulum.tilt, 0, h.pendulum.swing);
       h.pivot.updateMatrix();
+      h.pivot.updateWorldMatrix(false, true);
       const p = h.pivot.position;
       pomSystems[k].uniforms.uModel.value.multiplyMatrices(hinge.copy(h.pivot.matrix), unhinge.makeTranslation(-p.x, -p.y, -p.z));
     };
@@ -133,14 +148,21 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
       settle(gravity: THREE.Vector3, splay?: Splay) {
         hanging.hangers.forEach((h, k) => {h.pendulum.settle(gravity, limits(h, k, splay));pose(h, k);});
       },
+      cut() {
+        for(const h of hanging.hangers)h.pendulum.cut();
+      },
       dispose() {
         for(const s of systems)s.dispose();
+        for(const t of textures)t.dispose();
+        const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
         root.traverse(object => {
           if(object instanceof THREE.Mesh && !systems.some(s => s.mesh === object)) {
-            object.geometry.dispose();
-            for(const material of Array.isArray(object.material) ? object.material : [object.material])material.dispose();
+            geometries.add(object.geometry);
+            for(const material of Array.isArray(object.material) ? object.material : [object.material])materials.add(material);
           }
         });
+        geometries.forEach(geometry => geometry.dispose());
+        materials.forEach(material => material.dispose());
       },
     };
   } finally {

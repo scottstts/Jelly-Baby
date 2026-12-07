@@ -75,7 +75,7 @@ export class FacilityShadows {
     for(const object of sources) {
       if(this.receiverHeight<0&&object.receiveCaustics!==false)object.receiveCaustics=true;
       this.caustics?.register(object);
-      if(object.userData.opticalShadowCaster)continue;
+      if(object.userData.opticalShadowCaster||object.userData.facilityShadowCaster===false)continue;
       const shadow=new THREE.Mesh(object.geometry,this.material);
       shadow.matrixAutoUpdate=false;shadow.frustumCulled=false;this.scene.add(shadow);
       const contact=new THREE.Mesh(object.geometry,this.contactMaterial);

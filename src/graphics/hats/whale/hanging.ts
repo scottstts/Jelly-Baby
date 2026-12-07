@@ -131,6 +131,9 @@ function buildHanging() {
     roughness: .22,
     clearcoat: .6,
     clearcoatRoughness: .1
+  }), coreMat = new THREE.MeshStandardNodeMaterial({
+    color: new THREE.Color(.25, .5, .9),
+    roughness: .9
   });
   let hangers: WhaleHanger[] = [];
   for (let sx of [-1, 1]) {
@@ -167,10 +170,7 @@ function buildHanging() {
     pivot.add(kq);
     let bead = new THREE.Mesh(new THREE.SphereGeometry(HANG.beadR, 64, 48), goldMat);
     bead.position.set(x, HANG.beadY - HANG.top, z), bead.castShadow = bead.receiveShadow = !0, pivot.add(bead);
-    let core = new THREE.Mesh(new THREE.SphereGeometry(HANG.pomCore, 48, 32), new THREE.MeshStandardNodeMaterial({
-      color: new THREE.Color(.25, .5, .9),
-      roughness: .9
-    }));
+    let core = new THREE.Mesh(new THREE.SphereGeometry(HANG.pomCore, 48, 32), coreMat);
     core.position.set(x, HANG.pomY - HANG.top, z), core.userData.furRadius = HANG.pomR, pivot.add(core);
   }
   return { group, hangers };

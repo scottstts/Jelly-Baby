@@ -5,6 +5,7 @@ import { FacilityCollision } from '../../../../facilities/collision.ts';
 import type { SoftBody } from '../../../../physics/soft-body.js';
 import { FISH_HATS, type FishHatIndex, type HatBuild } from '../../../../graphics/hats/catalog.ts';
 import { HatMotion } from '../../../../graphics/hats/hat-motion.ts';
+import { settleStrandBatch } from '../../../../graphics/hats/kit/strands.ts';
 import { HatStandsPhysics } from './physics.ts';
 import { HatStands } from './graphics.ts';
 
@@ -37,7 +38,7 @@ export class HatStandsFacility implements Facility {
     room.add(this.visual.group);
     shadows.add(this.visual.group,PLAY_ENVELOPE.clone().union(this.visual.bounds));
     this.motions=hats.map(hat=>new HatMotion(hat));
-    this.motions.forEach((motion,i)=>motion.settle(FISH_HATS[i].settleSteps));
+    settleStrandBatch(this.motions.map((motion,i)=>({systems:motion.prepareSettle(),steps:FISH_HATS[i].settleSteps})));
   }
 
   get active() {return false;}
@@ -98,7 +99,9 @@ export class HatStandsFacility implements Facility {
   reset() {
     const worn=this.physics.wornIndex;
     this.physics.reset();
-    if(worn!==null)this.toStand(worn);
+    if(worn!==null){this.visual.placeOnStand(worn);this.visual.setWornCollision(null);}
+    const toSettle=this.motions.flatMap((motion,i)=>i===worn||motion.isSettling?[{systems:motion.prepareSettle(),steps:FISH_HATS[i].settleSteps}]:[]);
+    settleStrandBatch(toSettle);
   }
 
   dispose() {this.collision.dispose();this.visual.dispose();}
