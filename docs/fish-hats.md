@@ -20,7 +20,9 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
 - Fur strands are simulated and drawn in the hat's frame, so a carried hat needs no
   re-simulation. Each strand mesh refreshes its hat-local camera position and the window
   key-light's view-space direction in `onBeforeRender`, hoists view-space tangent/normal,
-  colour ramp, AO and per-strand jitter to the vertex stage, skips `aCen` on non-pompom
+  colour ramp, AO and per-strand jitter to the vertex stage (clamping the interpolated
+  varyings in the fragment shader so 4× MSAA pixel-center extrapolation on sub-pixel
+  sliver triangles cannot blow up into HDR bloom orbs), skips `aCen` on non-pompom
   systems, and collapses far-side strands (`dot(nRoot, toCamRoot) < backCull`) on the
   closed hood coats (not thin tubes or small-core pompoms whose strands wrap the
   silhouette) to degenerate zero-area ribbons at their root before rasterisation.
@@ -57,8 +59,10 @@ At render time, each strand system shuffles its roots deterministically at build
 prefix is spatially uniform, and scales `instanceCount` smoothly from 100% within
 0.18 m (at 36° FOV) down to 28% at range while widening ribbons sub-linearly
 (`(1 / lod)^0.85`) so coat coverage stays solid and ribbons remain finer in screen pixels
-than up close. Simulation still steps all `S` strands while worn so zooming in never
-reveals unsettled strands.
+than up close. A 0.03 LOD deadband with smooth damping prevents walking head-bob from
+churning strands, and a 12% tail fade tapers entering/leaving strands smoothly through
+width 0 so LOD transitions never flash. Simulation still steps all `S` strands while worn
+so zooming in never reveals unsettled strands.
 
 ## When fur simulates
 

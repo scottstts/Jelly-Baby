@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, abs, attribute, cos, cross, diffuseColor, dot, float, fract, instanceIndex,
+  Fn, If, Loop, abs, attribute, clamp, cos, cross, diffuseColor, dot, float, fract, instanceIndex,
   instancedArray, int, length, max, min, mix, modelViewMatrix, normalize,
   positionViewDirection, pow, saturate, select, sin, smoothstep, sqrt, step, storage, texture3D, time,
   transformNormalToView, uniform, varying, vec2, vec3, vec4,
@@ -20,8 +20,15 @@ const REF_TAN_HALF_FOV = Math.tan(18 * Math.PI / 180);
 const LOD_REF_DIST = .18;
 /** Floor on distance-LOD strand fraction so distant hats keep soft silhouette density. */
 const LOD_MIN = .28;
+/** Fraction of total strands over which newly entering/leaving strands taper smoothly through width 0. */
+const LOD_FADE = .12;
+/** Deadband on LOD changes so head-bobbing while walking never churns strand instances. */
+const LOD_DEADBAND = .03;
 /** Sub-linear width compensation keeps coat coverage solid while ribbons stay finer in screen pixels than close-up. */
 const LOD_WIDTH_EXP = .85;
+
+/** Length-guarded normalize so a degenerate zero vector can never produce NaN into HDR bloom. */
+const safeNorm = (v:Vec3) => v.div(max(length(v), 1e-5));
 
 /** Deterministic in-place Fisher-Yates shuffle so any prefix [0..k) is spatially uniform for continuous LOD. */
 function shuffleRoots(roots:StrandRoots) {
@@ -121,8 +128,8 @@ class StrandLightingModel extends THREE.LightingModel {
     const vis = mix(float(visFloor), float(1), smoothstep(float(-.45), float(.6), NL))
       .mul(mix(float(.55), float(1), along).mul(float(1).sub(visFloor)).add(visFloor));
     const diff = albedo.mul(mix(float(diffSoft), float(1), sinTL)).mul(vis).mul(depthAtt);
-    const H = normalize(L.add(V));
-    const T1 = normalize(T.add(nrmView.mul(shift1))), T2 = normalize(T.add(nrmView.mul(shift2)));
+    const H = safeNorm(L.add(V));
+    const T1 = safeNorm(T.add(nrmView.mul(shift1))), T2 = safeNorm(T.add(nrmView.mul(shift2)));
     const th1 = dot(T1, H), th2 = dot(T2, H);
     const s1 = pow(saturate(float(1).sub(th1.mul(th1))), float(spec1[1])).mul(spec1[0]);
     const s2 = pow(saturate(float(1).sub(th2.mul(th2))), float(spec2[1])).mul(spec2[0]);
@@ -277,6 +284,7 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   const posRead = storage(posBuf.value, 'vec4', S * P).toReadOnly();
   const baseWidth = o.width * (o.widthScale ?? 1);
   const uWidth = uniform(baseWidth), uTipWidth = uniform(o.tipWidth ?? .2);
+  const uLodCutoff = uniform(1 + LOD_FADE);
   const uCameraLocal = uniform(new THREE.Vector3(0, 0, 100));
   const sA = attribute<'float'>('seg', 'float'), sdA = attribute<'float'>('side', 'float');
   const hBase = int(instanceIndex).mul(P);
@@ -284,55 +292,68 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   const pCur = posRead.element(hBase.add(int(sA))).xyz;
   const pNext = posRead.element(hBase.add(int(min(sA.add(1), float(P - 1))))).xyz;
   const pPrev = posRead.element(hBase.add(int(max(sA.sub(1), float(0))))).xyz;
-  const tv = pNext.sub(pPrev), hT = tv.div(max(length(tv), 1e-6));
-  // The camera, brought into the hat's frame once per draw in onBeforeRender: ribbons face it whatever carries the hat.
-  const toCam = normalize(uCameraLocal.sub(pCur)), sc = cross(hT, toCam), sideDir = sc.div(max(length(sc), 1e-4));
-  const along = sA.div(P - 1), wTaper = mix(float(1), uTipWidth, pow(along, float(.8)));
   const aN = attribute<'vec4'>('aNrm', 'vec4');
-  const nSkin = normalize(uModel.mul(vec4(aN.xyz, 0)).xyz);
+  const nSkin = safeNorm(uModel.mul(vec4(aN.xyz, 0)).xyz);
   let nLocal:Vec3 = nSkin, nRoot:Vec3 = nSkin;
   if(roots.cen) {
     const aCen = attribute<'vec4'>('aCen', 'vec4'), volW = aCen.w.mul(o.volumeNormal ?? .85);
     const cenW = uModel.mul(vec4(aCen.xyz, 1)).xyz, radial = pCur.sub(cenW), radialRoot = pRoot.sub(cenW);
-    nLocal = normalize(mix(nSkin, radial.div(max(length(radial), 1e-4)), volW));
-    nRoot = normalize(mix(nSkin, radialRoot.div(max(length(radialRoot), 1e-4)), volW));
+    nLocal = safeNorm(mix(nSkin, radial.div(max(length(radial), 1e-4)), volW));
+    nRoot = safeNorm(mix(nSkin, radialRoot.div(max(length(radialRoot), 1e-4)), volW));
   }
-  let hLocal:Vec3 = pCur.add(sideDir.mul(sdA.mul(uWidth.mul(wTaper))));
+  const tv = pNext.sub(pPrev), tvLen = length(tv);
+  // Fall back to nLocal if a compressed strand ever folds onto itself, preventing zero tangents.
+  const hT = select(tvLen.greaterThan(1e-5), tv.div(max(tvLen, 1e-5)), nLocal);
+  // The camera, brought into the hat's frame once per draw in onBeforeRender: ribbons face it whatever carries the hat.
+  const toCam = safeNorm(uCameraLocal.sub(pCur)), sc = cross(hT, toCam), sideDir = sc.div(max(length(sc), 1e-4));
+  const along = sA.div(P - 1), safeAlong = max(along, float(1e-6));
+  const wTaper = mix(float(1), uTipWidth, pow(safeAlong, float(.8)));
+  const lodFade = saturate(uLodCutoff.sub(float(instanceIndex).div(S)).div(LOD_FADE));
+  let hLocal:Vec3 = pCur.add(sideDir.mul(sdA.mul(uWidth.mul(wTaper).mul(lodFade))));
+  // Skip rasterising ultra-thin fade-tail slivers once width shrinks below 5%.
+  hLocal = select(lodFade.lessThan(.05), pRoot, hLocal);
   const backCull = o.backCull ?? -.45;
   if(backCull > -1) {
     // Collapse far-side strands to a degenerate zero-area ribbon at their root (identical for all vertices of the strand).
-    const toCamRoot = normalize(uCameraLocal.sub(pRoot));
+    const toCamRoot = safeNorm(uCameraLocal.sub(pRoot));
     hLocal = select(dot(nRoot, toCamRoot).lessThan(float(backCull)), pRoot, hLocal);
   }
   // Hoist view-space tangent/normal, colour ramp, AO and per-strand random to the vertex stage.
   const aC = attribute<'vec4'>('aCol', 'vec4');
-  const occV = mix(float(o.aoRoot), float(1), pow(along, float(o.aoPow ?? .9)));
-  const rampV = pow(along, float(o.rampPow ?? .8));
+  const occV = mix(float(o.aoRoot), float(1), pow(safeAlong, float(o.aoPow ?? .9)));
+  const rampV = pow(safeAlong, float(o.rampPow ?? .8));
   let baseColV = mix(vec3(...o.rootColor), vec3(...o.tipColor), rampV).mul(aC.x);
-  if(o.tipWhite) baseColV = mix(baseColV, vec3(...o.tipWhite), aC.w.mul(pow(along, float(o.whitePow ?? .7))));
-  const vTanView = varying(normalize(modelViewMatrix.mul(vec4(hT, 0)).xyz), 'vTanV');
+  if(o.tipWhite) baseColV = mix(baseColV, vec3(...o.tipWhite), aC.w.mul(pow(safeAlong, float(o.whitePow ?? .7))));
+  const vTanView = varying(safeNorm(modelViewMatrix.mul(vec4(hT, 0)).xyz), 'vTanV');
   const vNrmView = varying(transformNormalToView(nLocal), 'vNrmV');
   const vColOcc = varying(vec4(baseColV, occV), 'vColOcc');
   const vAlongRnd = varying(vec2(along, fract(aN.w.mul(7.31))), 'vAlongRnd');
-  const tanView = normalize(vTanView), nrmView = normalize(vNrmView);
+  // Clamp interpolated varyings to their physical domain: under 4x MSAA, pixel-center
+  // evaluation on sub-pixel sliver triangles (pointed tips / grazing ribbons) can otherwise
+  // extrapolate colour, AO and along to huge values that explode into HDR bloom orbs.
+  const tanView = safeNorm(vTanView), nrmView = safeNorm(vNrmView);
+  const fragCol = clamp(vColOcc.xyz, float(0), float(1.3));
+  const fragOcc = saturate(vColOcc.w);
+  const fragAlong = saturate(vAlongRnd.x), fragRnd = saturate(vAlongRnd.y);
   const mat = new StrandMaterial({
-    tanView, nrmView, along: vAlongRnd.x, rnd: vAlongRnd.y,
+    tanView, nrmView, along: fragAlong, rnd: fragRnd,
     spec1: o.spec1 ?? [.18, 80], spec2: o.spec2 ?? [.35, 18], shift1: -.12, shift2: .16, specTint: 1,
-    diffSoft: o.diffSoft ?? .55, depthAtt: vColOcc.w, aoNode: vColOcc.w, visFloor: o.visFloor ?? 0,
+    diffSoft: o.diffSoft ?? .55, depthAtt: fragOcc, aoNode: fragOcc, visFloor: o.visFloor ?? 0,
   });
-  mat.colorNode = vColOcc.xyz;
+  mat.colorNode = fragCol;
   mat.normalNode = nrmView;
   mat.roughness = 1;mat.metalness = 0;
   mat.positionNode = hLocal;
   if(o.alphaCoverage) {
     const vSide = varying(sdA, 'vSide');
-    mat.opacityNode = float(1).sub(smoothstep(float(.82), float(1), vAlongRnd.x).mul(.85)).mul(float(1).sub(pow(abs(vSide), float(4))));
+    mat.opacityNode = float(1).sub(smoothstep(float(.82), float(1), fragAlong).mul(.85)).mul(float(1).sub(pow(saturate(abs(vSide)), float(4))));
     mat.alphaToCoverage = true;
   }
   // Keep DoubleSide: strands curving across the view ray can twist sideDir between segments.
   mat.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = o.name ?? 'fur';
+  let currentLod = -1;
   mesh.onBeforeRender = (_renderer, _scene, camera) => {
     tmpCamWorld.setFromMatrixPosition(camera.matrixWorld);
     tmpHatWorld.setFromMatrixPosition(mesh.matrixWorld);
@@ -340,9 +361,15 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
     syncStrandLightView(camera);
     const fovScale = camera instanceof THREE.PerspectiveCamera ? Math.tan(camera.fov * Math.PI / 360) / REF_TAN_HALF_FOV : 1;
     const effDist = tmpCamWorld.distanceTo(tmpHatWorld) * fovScale;
-    const lod = THREE.MathUtils.clamp(LOD_REF_DIST / Math.max(effDist, LOD_REF_DIST), LOD_MIN, 1);
-    geo.instanceCount = Math.max(1, Math.round(S * lod));
-    uWidth.value = baseWidth * Math.pow(1 / lod, LOD_WIDTH_EXP);
+    const targetLod = THREE.MathUtils.clamp(LOD_REF_DIST / Math.max(effDist, LOD_REF_DIST), LOD_MIN, 1);
+    if(currentLod < 0) currentLod = targetLod;
+    else if(Math.abs(targetLod - currentLod) > LOD_DEADBAND) currentLod += (targetLod - currentLod) * .18;
+    // Near lod = 1, push the fade band past 1.0 so 100% of strands stay full width up close.
+    const closeBoost = THREE.MathUtils.smoothstep(currentLod, 1 - LOD_FADE, 1);
+    const cutoff = currentLod + LOD_FADE * closeBoost;
+    uLodCutoff.value = cutoff;
+    geo.instanceCount = Math.min(S, Math.max(1, Math.ceil(S * cutoff)));
+    uWidth.value = baseWidth * Math.pow(1 / currentLod, LOD_WIDTH_EXP);
   };
   return {
     mesh, count: S, renderer, simNode, settleNode,
