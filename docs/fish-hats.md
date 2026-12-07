@@ -18,9 +18,15 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
 - The references used `positionWorld` in their materials because their world was the
   hat's frame. In game those read `positionLocal`.
 - Fur strands are simulated and drawn in the hat's frame, so a carried hat needs no
-  re-simulation. The ribbon-facing reads the camera position through the inverse model
-  matrix, and a pompom's `uModel` is its pose relative to the hat root, not its world
-  matrix.
+  re-simulation. Each strand mesh refreshes its hat-local camera position and the window
+  key-light's view-space direction in `onBeforeRender`, hoists view-space tangent/normal,
+  colour ramp, AO and per-strand jitter to the vertex stage, skips `aCen` on non-pompom
+  systems, and collapses far-side strands (`dot(nRoot, toCamRoot) < backCull`) on the
+  closed hood coats (not thin tubes or small-core pompoms whose strands wrap the
+  silhouette) to degenerate zero-area ribbons at their root before rasterisation.
+  Ribbons stay `DoubleSide` because strands curving across the view ray can twist
+  `sideDir` between segments. A pompom's `uModel` is its pose relative to the hat root,
+  not its world matrix.
 - The rest pose is written by a compute pass. The references built it on the CPU,
   which for millions of strands blocked the main thread for seconds.
 - Everything readable is TypeScript; only the two build workers are kept as the
@@ -28,7 +34,7 @@ uniform scale (`unit` in `catalog.ts`). Things that had to change, and why:
   JavaScript). Their job contracts are typed where they are called (`WorkerPool.run<T>`
   in each hat's build). Edits to them: the whale's `spout` job takes a strand
   density like the other fur jobs, and the lion's takes the fit (a first `{sculpt}` message
-  with sculpt parameters, a placement on patch jobs, symmetric x bounds ±17.03 and meshing bounds back to z = -20.5); hot SDF, `ogrid` and `spout` loops also replace `Math.hypot` / per-voxel array allocations with scalar math and slice-sized SDF buffers. Both skins are X-symmetric, so workers mesh only the left half (`x <= 0`) and `skin.worker.ts` mirrors it during slab merging (the whale's skin worker builds only the hem curve, not the full shape). The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts.
+  with sculpt parameters, a placement on patch jobs, symmetric x bounds ±17.03 and meshing bounds back to z = -20.5); hot SDF, `ogrid` and `spout` loops also replace `Math.hypot` / per-voxel array allocations with scalar math and slice-sized SDF buffers, and the whale's buried spout core meshes at `h = 0.15` (and its buried trim core tube is subsampled from the full-res centreline while `trimRoots` keeps the full centreline). Both skins are X-symmetric, so workers mesh only the left half (`x <= 0`) and `skin.worker.ts` mirrors it during slab merging (the whale's skin worker builds only the hem curve, not the full shape) alongside a coarse inset shadow proxy. The main thread keeps only the lion's sculpt (~30 ms), needed by its modelled parts, and modelled accessories (horn, knots, cords, beads, fangs, tongue, eyes, buried cores) use game-scale tessellation.
 - Helpers both references carried identical copies of (noise, smoothstep, mesh repair)
   live once in `kit/shape-math.ts`; each hat keeps its own smooth-min and normalise,
   which differ between them.
@@ -177,13 +183,19 @@ from her spawn point.
 The facility shadow proxies draw source geometry with their own material, which cannot
 place GPU strands, so fur meshes are marked `userData.facilityShadow=false` and left
 out (they would otherwise also gain the raised-surface occlusion in their shader).
-Fur-only pompoms would then cast just their small cores: each core tagged with
-`furRadius` is excluded (`facilityShadow=false`) and carries a sphere of most of the
-fur's reach on a layer the camera does not draw. Flush embroidery patches and the
-whale's recessed eyes are marked `userData.facilityShadowCaster=false` so they still
-receive raised-surface shadows without casting redundant proxy geometry, and all
-hat-stand meshes opt out of jelly caustics (`receiveCaustics=false`). A worn hat
-travels, so the stands register with her whole usual play area as their shadow envelope.
+Each plush skin is marked `userData.facilityShadowCaster=false` so it still receives
+raised-surface shadows while a coarse watertight proxy (`h = 0.55` lion / `0.70` whale,
+inset `0.08` hat units along normals to stay behind the fine skin and embroidery) casts
+for it on layer 1 (`groundReceiver=true` so `SurfaceShadows` skips injecting PCF onto
+unrendered shadow-only meshes). Fur-only pompoms would otherwise cast just their small
+cores: each core tagged with `furRadius` is excluded (`facilityShadow=false`) and carries
+a layer-1 sphere (`groundReceiver=true`) of most of the fur's reach. Flush embroidery
+patches and the whale's recessed eyes are marked `userData.facilityShadowCaster=false` so
+they still receive raised-surface shadows without casting redundant proxy geometry, and
+all hat-stand meshes opt out of jelly caustics (`receiveCaustics=false`). A worn hat
+travels, so the stands register a broad play-area shadow envelope that also expands in
+steps via `FacilityShadows.expandEnvelope` if she walks beyond it (restored on reset)
+so the worn hat's floor shadow never clips.
 
 ## Loading
 

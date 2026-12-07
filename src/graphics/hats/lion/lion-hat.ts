@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { WorkerPool } from '../kit/worker-pool.ts';
 import { concatRoots, createStrands, type StrandRoots } from '../kit/strands.ts';
 import type { HatBuild, Splay } from '../kit/hat-build.ts';
-import type { LionSkin } from './skin.worker.ts';
+import type { LionSkin, ShadowProxy } from './skin.worker.ts';
 import type { Slab } from './form.ts';
 import type { Feature } from './embroidery.ts';
 import { skinGrid, BOUNDS } from './form.ts';
@@ -18,6 +18,11 @@ type SdfPart = { data: Float32Array; dims: number[]; min: number[]; size: number
 
 /** Skin meshing resolution, hat units (the reference's). */
 const SKIN_RES = .13;
+/** Coarse watertight shadow-proxy resolution, hat units (~18× fewer shadow tris, inset behind the fine skin). */
+const SHADOW_PROXY_RES = .55;
+const SHADOW_PROXY_INSET = .08;
+/** Layer the main camera does not render: shadow-only stand-ins live here. */
+const SHADOW_ONLY_LAYER = 1;
 /**
  * The embroidered patches the build worker rasterises, in its own order: one job per
  * motif and one more for each mirrored one, then both eyes and the horn bead. Motifs on
@@ -49,6 +54,8 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     const slabP = Array.from({ length: nSlab }, (_, k) => pool.run<Slab>('slab', {
       h: SKIN_RES, i0: Math.round(halfNx * k / nSlab), i1: k === nSlab - 1 ? halfNx + 1 : Math.round(halfNx * (k + 1) / nSlab),
     }));
+    const PG = skinGrid(SHADOW_PROXY_RES), pHalfNx = PG.nx >> 1;
+    const proxySlabP = pool.run<Slab>('slab', { h: SHADOW_PROXY_RES, i0: 0, i1: pHalfNx + 1 });
     const featP = FEATURE_JOBS.map(job => pool.run<Feature | null>('feature', { job }));
     const sdfVoxel = .25, sdfPad = 2.5, nzSdf = Math.ceil((BOUNDS.max[2] - BOUNDS.min[2] + 2 * sdfPad) / sdfVoxel) + 1, nSdf = 4;
     const sdfP = Array.from({ length: nSdf }, (_, k) => pool.run<SdfPart>('sdf', { voxel: sdfVoxel, pad: sdfPad, k0: Math.floor(nzSdf * k / nSdf), k1: Math.floor(nzSdf * (k + 1) / nSdf) }));
@@ -56,9 +63,10 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     const pomP = [pool.run<StrandRoots>('pom', { list: statics, seed: 21 }), pool.run<StrandRoots>('pom', { list: hang, seed: 39 }), pool.run<StrandRoots>('pom', { list: hang, seed: 41 })];
 
     // Await slabs before spawning the skin worker so a slab failure cannot leak it.
-    const slabs = await Promise.all(slabP);
-    const { skin } = await mergeInWorker<{ skin: LionSkin }>(
-      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'lion-hat-skin' }), slabs, { mirrorX: { nx: G.nx } },
+    const [slabs, proxySlab] = await Promise.all([Promise.all(slabP), proxySlabP]);
+    const { skin, proxy } = await mergeInWorker<{ skin: LionSkin; proxy: ShadowProxy }>(
+      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'lion-hat-skin' }),
+      slabs, { mirrorX: { nx: G.nx }, proxy: { slabs: [proxySlab], nx: PG.nx, inset: SHADOW_PROXY_INSET } },
     );
     const featRes = (await Promise.all(featP)).filter((f): f is Feature => f !== null);
     const masks = featRes.filter(f => f.mask).map(f => f.mask);
@@ -82,8 +90,15 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     g.setIndex(new THREE.BufferAttribute(skin.indices, 1));
     g.computeBoundingSphere();
     const root = new THREE.Group();root.name = 'lion-hat';
-    const skinMesh = new THREE.Mesh(g, lionSkinMaterial(S));skinMesh.name = 'lion-hat-skin';
-    root.add(skinMesh);
+    const skinMesh = new THREE.Mesh(g, lionSkinMaterial(S));
+    skinMesh.name = 'lion-hat-skin';skinMesh.userData.facilityShadowCaster = false;
+    const shadowGeo = new THREE.BufferGeometry();
+    shadowGeo.setAttribute('position', new THREE.BufferAttribute(proxy.positions, 3));
+    shadowGeo.setIndex(new THREE.BufferAttribute(proxy.indices, 1));
+    const shadowMesh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicNodeMaterial());
+    shadowMesh.name = 'lion-hat-shadow';shadowMesh.layers.set(SHADOW_ONLY_LAYER);
+    shadowMesh.userData.groundReceiver = true;
+    root.add(skinMesh, shadowMesh);
     const textures: THREE.Texture[] = [];
     featRes.forEach(f => {
       const built = embroideryMaterial(f.R);
@@ -101,12 +116,12 @@ export async function buildLionHat(renderer: THREE.WebGPURenderer, { workers, fu
     const white = createStrands(renderer, roots.white, {
       name: 'lion-fur-white', ...fur, P: 7, width: .015, tipWidth: .2, wave: .32, waveFreq: 3.4, droop: .12,
       rootColor: [.88, .84, .87], tipColor: [.98, .945, .97], aoRoot: .72, aoPow: 1, visFloor: .5,
-      spec1: [.035, 60], spec2: [.07, 10], diffSoft: .78, stiffRoot: .6, stiffTip: .25, sdf,
+      spec1: [.035, 60], spec2: [.07, 10], diffSoft: .78, stiffRoot: .6, stiffTip: .25, backCull: -.65, sdf,
     });
     const blue = createStrands(renderer, roots.blue, {
       name: 'lion-fur-blue', ...fur, P: 4, width: .018, tipWidth: .35, wave: .12, waveFreq: 2, droop: .05,
       rootColor: [.003, .035, .3], tipColor: [.04, .24, .74], aoRoot: .2, aoPow: .75, rampPow: .9,
-      spec1: [.14, 60], spec2: [.55, 12], diffSoft: .5, stiffRoot: .7, stiffTip: .4, sdf,
+      spec1: [.14, 60], spec2: [.55, 12], diffSoft: .5, stiffRoot: .7, stiffTip: .4, backCull: -.45, sdf,
     });
     await yieldToPage();
 

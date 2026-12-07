@@ -185,9 +185,9 @@ function eyeMaterial(side: 'L' | 'R') {
   return { material: mat, centre: C };
 }
 function buildEyes(S: { EYE: WhaleEye }) {
-  const group = new THREE.Group(), { c, R } = S.EYE;
+  const group = new THREE.Group(), { c, R } = S.EYE, eyeGeo = new THREE.SphereGeometry(R, 40, 28);
   for (const side of ["L", "R"] as const) {
-    const { material, centre } = eyeMaterial(side), m = new THREE.Mesh(new THREE.SphereGeometry(R, 160, 120), material);
+    const { material, centre } = eyeMaterial(side), m = new THREE.Mesh(eyeGeo, material);
     m.position.set(side === "L" ? -c[0] : c[0], c[1], c[2]);centre.value.copy(m.position);
     m.castShadow = m.receiveShadow = true;m.userData.facilityShadowCaster = false;m.name = "eye" + side;group.add(m);
   }

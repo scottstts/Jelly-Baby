@@ -47,7 +47,7 @@ function coneMesh() {
   const pts = [];
   pts.push(new THREE.Vector2(.001, -.6));
   pts.push(new THREE.Vector2(r0 - .1, -.6));
-  const N = 300;
+  const N = 56;
   for (let i = 0; i <= N; i++) {
     const y2 = i / N * H;
     let r = r0 + (r1 - r0) * (y2 / H);
@@ -57,12 +57,12 @@ function coneMesh() {
     }
     pts.push(new THREE.Vector2(r, y2));
   }
-  for (let k = 1; k <= 8; k++) {
-    const a = k / 8 * Math.PI / 2;
+  for (let k = 1; k <= 6; k++) {
+    const a = k / 6 * Math.PI / 2;
     pts.push(new THREE.Vector2(r1 * .55 + r1 * .45 * Math.cos(a), H + .25 * Math.sin(a)));
   }
   pts.push(new THREE.Vector2(.001, H + .26));
-  const g = new THREE.LatheGeometry(pts, 180);
+  const g = new THREE.LatheGeometry(pts, 44);
   g.computeVertexNormals();
   const mat = new THREE.MeshPhysicalNodeMaterial();
   const y = positionLocal.y;
@@ -162,7 +162,7 @@ function sphereMesh(r: number, mat: THREE.Material, seg = 64) {
   return m;
 }
 function puffedOutline(outline: number[][], centre: number[], thick: (u: number, v: number, top: boolean) => number, e = .6) {
-  const NA = 1440, R = new Float32Array(NA);
+  const NA = 360, R = new Float32Array(NA);
   for (let k = 0; k < NA; k++) {
     const th = k / NA * Math.PI * 2, dx = Math.cos(th), dy = Math.sin(th);
     let best = 0;
@@ -180,7 +180,7 @@ function puffedOutline(outline: number[][], centre: number[], thick: (u: number,
     const f = (th / (Math.PI * 2) % 1 + 1) % 1 * NA, i = Math.floor(f), u = f - i;
     return R[i % NA] * (1 - u) + R[(i + 1) % NA] * u;
   };
-  let g: THREE.BufferGeometry = new THREE.SphereGeometry(1, 160, 80);
+  let g: THREE.BufferGeometry = new THREE.SphereGeometry(1, 36, 20);
   g.rotateX(Math.PI / 2);
   g.deleteAttribute("normal");
   g.deleteAttribute("uv");
@@ -214,7 +214,7 @@ const TOOTH_CTRL = [
 ];
 function toothGeometry(mirror: boolean) {
   const curve = new THREE.CatmullRomCurve3(TOOTH_CTRL.map(([u, v]) => new THREE.Vector3(u, v, 0)), true, "centripetal", .5);
-  const outline = curve.getSpacedPoints(480).slice(0, -1).map((q) => [q.x, q.y]);
+  const outline = curve.getSpacedPoints(120).slice(0, -1).map((q) => [q.x, q.y]);
   const halfT = .36;
   const g = puffedOutline(outline, [-.05, -.32], (_u: number, v: number) => halfT * (.72 + .28 * THREE.MathUtils.smoothstep(v, -1.3, -.2)), .62);
   if (mirror) {
@@ -261,7 +261,7 @@ function skinNormal(S: Sculpt, x: number, y: number, z: number, e = .01) {
 }
 function tongueMesh(S: Sculpt) {
   const cx = 0, cy = 1.66, ax = 1.63, by = .8;
-  let g: THREE.BufferGeometry = new THREE.SphereGeometry(1, 128, 64);
+  let g: THREE.BufferGeometry = new THREE.SphereGeometry(1, 32, 16);
   g.rotateX(Math.PI / 2);
   g.deleteAttribute("normal");
   g.deleteAttribute("uv");
@@ -364,7 +364,8 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     spec2: [.07, 10],
     diffSoft: .78,
     stiffRoot: .7,
-    stiffTip: .35
+    stiffTip: .35,
+    backCull: -2
   });
   const noseSys = createStrands(renderer, sliceRoots(statics, whiteN, statics.count), {
     P: 6,
@@ -391,7 +392,8 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     spec2: [.25, 12],
     diffSoft: .55,
     stiffRoot: .7,
-    stiffTip: .35
+    stiffTip: .35,
+    backCull: -2
   });
   systems.push(topSys, noseSys);
   const coreMat = new THREE.MeshStandardNodeMaterial({
@@ -399,7 +401,7 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     roughness: 1
   });
   {
-    const m = sphereMesh(.75, coreMat, 32);
+    const m = sphereMesh(.75, coreMat, 12);
     m.userData.furRadius = STATIC_POMS[0].rOuter;
     m.position.fromArray(topC);
     group.add(m);
@@ -408,8 +410,11 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     color: 535178,
     roughness: 1
   });
+  const noseCoreGeo = new THREE.SphereGeometry(.76, 12, 8);
   for (const c of noseC) {
-    const m = sphereMesh(.76, noseCore, 32);
+    const m = new THREE.Mesh(noseCoreGeo, noseCore);
+    m.castShadow = true;
+    m.receiveShadow = true;
     m.userData.furRadius = STATIC_POMS[1].rOuter;
     m.position.fromArray(c);
     group.add(m);
@@ -425,6 +430,8 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     color: 6263e3,
     roughness: 1
   });
+  const beadGeo = new THREE.SphereGeometry(.78, 24, 16);
+  const hangCoreGeo = new THREE.SphereGeometry(1, 12, 8);
   for (const sx of [-1, 1]) {
     const pivot = new THREE.Group();
     let yA = -9.4;
@@ -449,13 +456,14 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     pivot.add(ropeAlong(cordTop, {
       radius: .27,
       twist: 2.6,
-      segs: 120
+      segs: 24,
+      radial: 6
     }));
     const knot = ropeAlong(knotCurve(), {
       radius: .24,
       twist: 3,
-      segs: 1e3,
-      radial: 12
+      segs: 140,
+      radial: 6
     });
     knot.position.set(0, knotY, 0);
     pivot.add(knot);
@@ -463,9 +471,12 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
     pivot.add(ropeAlong(cordLow, {
       radius: .17,
       twist: 3,
-      segs: 30
+      segs: 10,
+      radial: 6
     }));
-    const bead = sphereMesh(.78, goldMat, 64);
+    const bead = new THREE.Mesh(beadGeo, goldMat);
+    bead.castShadow = true;
+    bead.receiveShadow = true;
     bead.position.set(0, beadY, 0);
     pivot.add(bead);
     const pomG = new THREE.Group();
@@ -497,9 +508,12 @@ function buildAccessories(S: Sculpt, renderer: THREE.WebGPURenderer, pre: PomRoo
       spec2: [.15, 12],
       diffSoft: .7,
       stiffRoot: .7,
-      stiffTip: .3
+      stiffTip: .3,
+      backCull: -2
     });
-    const core = sphereMesh(1, hangCoreMat, 32);
+    const core = new THREE.Mesh(hangCoreGeo, hangCoreMat);
+    core.castShadow = true;
+    core.receiveShadow = true;
     core.position.set(0, -7.15, 0);
     core.userData.furRadius = HANG_POM[0].rOuter;
     pomG.add(core);

@@ -87,6 +87,7 @@ export class HatStands {
       core.userData.facilityShadow=false;
       const body=new THREE.Mesh(this.shadowBody,this.shadowBodyMaterial);body.name='pompom-shadow';
       body.scale.setScalar(core.userData.furRadius*.85);body.layers.set(SHADOW_ONLY_LAYER);
+      body.userData.groundReceiver=true;
       core.add(body);this.shadowBodies.push(body);
     }
   }

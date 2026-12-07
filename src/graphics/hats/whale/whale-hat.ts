@@ -4,7 +4,7 @@ import { concatRoots, createStrands, type StrandRoots } from '../kit/strands.ts'
 import type { HatBuild, Splay } from '../kit/hat-build.ts';
 import { outward, type PendulumLimits } from '../kit/pendulum.ts';
 import type { WhaleSlab } from './form.ts';
-import type { WhaleEye, WhaleSkin } from './skin.worker.ts';
+import type { WhaleEye, WhaleShadowProxy, WhaleSkin } from './skin.worker.ts';
 import type { WhalePatch } from './embroidery.ts';
 import { BOUNDS, grid } from './form.ts';
 import { mergeInWorker } from '../kit/skin-merge.ts';
@@ -17,12 +17,49 @@ import { buildHanging, spoutMesh, type TubeArrays, type WhaleHanger } from './ha
 const WORN_BACK = .12;
 
 /** The bound trim around the face from the `trim` job: its tube and the frame fur roots grow along. */
-type Trim = TubeArrays & { centre: Float32Array; T: Float32Array; E1: Float32Array; E2: Float32Array; length: number; m: number };
+type Vec3Tuple = readonly [number, number, number];
+type Trim = TubeArrays & { centre: readonly Vec3Tuple[]; T: readonly Vec3Tuple[]; E1: readonly Vec3Tuple[]; E2: readonly Vec3Tuple[]; length: number; m: number };
 
 /** Skin meshing resolution, hat units (the reference's). */
 const SKIN_RES = .11;
+/** Coarse watertight shadow-proxy resolution, hat units (~43× fewer shadow tris, inset behind the fine skin). */
+const SHADOW_PROXY_RES = .70;
+const SHADOW_PROXY_INSET = .08;
+/** Layer the main camera does not render: shadow-only stand-ins live here. */
+const SHADOW_ONLY_LAYER = 1;
 /** The bound trim's tube radius, hat units. */
 const TRIM_RADIUS = .36;
+
+/** Low-poly core tube for the trim (buried under 139k trim fur strands), built from the full-res centreline. */
+function trimCoreGeometry(trim: Trim, stride = 4, radial = 10) {
+  const rings: number[] = [];
+  for(let i = 0; i < trim.m; i += stride)rings.push(i);
+  const n = rings.length, pos = new Float32Array(n * radial * 3), nrm = new Float32Array(n * radial * 3);
+  const idx = new Uint32Array(n * radial * 6);
+  for(let r = 0; r < n; r++) {
+    const k = rings[r], c = trim.centre[k], e1 = trim.E1[k], e2 = trim.E2[k];
+    for(let j = 0; j < radial; j++) {
+      const a = j / radial * Math.PI * 2, cs = Math.cos(a), sn = Math.sin(a);
+      const nx = e1[0] * cs + e2[0] * sn, ny = e1[1] * cs + e2[1] * sn, nz = e1[2] * cs + e2[2] * sn;
+      const o = (r * radial + j) * 3;
+      pos[o] = c[0] + nx * TRIM_RADIUS;pos[o + 1] = c[1] + ny * TRIM_RADIUS;pos[o + 2] = c[2] + nz * TRIM_RADIUS;
+      nrm[o] = nx;nrm[o + 1] = ny;nrm[o + 2] = nz;
+    }
+  }
+  let p = 0;
+  for(let r = 0; r < n; r++) {
+    const r1 = (r + 1) % n;
+    for(let j = 0; j < radial; j++) {
+      const j1 = (j + 1) % radial, a = r * radial + j, b = r1 * radial + j, c = r1 * radial + j1, d = r * radial + j1;
+      idx[p++] = a;idx[p++] = b;idx[p++] = c;idx[p++] = a;idx[p++] = c;idx[p++] = d;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
 
 const yieldToPage = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -39,10 +76,12 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     // Queue all independent work upfront (longest indivisible job first) so workers never
     // sit idle between stages. The whale skin is X-symmetric: mesh the left half and mirror.
     const G = grid({ BOUNDS }, SKIN_RES), halfNx = G.nx >> 1, nSlab = Math.max(workers, 4);
+    const PG = grid({ BOUNDS }, SHADOW_PROXY_RES), pHalfNx = PG.nx >> 1;
     const spoutP = pool.run<{ mesh: TubeArrays; roots: StrandRoots }>('spout', { density: dens });
     const slabsP = Promise.all(Array.from({ length: nSlab }, (_, k) => pool.run<WhaleSlab>('slab', {
       h: SKIN_RES, i0: Math.round(halfNx * k / nSlab), i1: k === nSlab - 1 ? halfNx + 1 : Math.round(halfNx * (k + 1) / nSlab),
     })));
+    const proxySlabP = pool.run<WhaleSlab>('slab', { h: SHADOW_PROXY_RES, i0: 0, i1: pHalfNx + 1 });
     const trimP = pool.run<Trim>('trim', {});
     const patchesP = pool.run<number>('artCount', {}).then(n => Promise.all(Array.from({ length: n }, (_, i) => pool.run<WhalePatch>('patch', { i }))));
     const pomsP = Promise.all([-1, 1].map((sx, k) => pool.run<StrandRoots>('pom', { sx, n: Math.round(6e4 * dens), seed: 31 + k })));
@@ -52,11 +91,12 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
         trim: trTrim, opts: { density: 3600 * dens, r: TRIM_RADIUS, split: [k, workers] },
       })));
     });
-    const mergedP = slabsP.then(slabs => mergeInWorker<{ skin: WhaleSkin; extra: { EYE: WhaleEye } }>(
-      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'whale-hat-skin' }), slabs, { mirrorX: { nx: G.nx } },
+    const mergedP = Promise.all([slabsP, proxySlabP]).then(([slabs, proxySlab]) => mergeInWorker<{ skin: WhaleSkin; proxy: WhaleShadowProxy; extra: { EYE: WhaleEye } }>(
+      new Worker(new URL('./skin.worker.ts', import.meta.url), { type: 'module', name: 'whale-hat-skin' }),
+      slabs, { mirrorX: { nx: G.nx }, proxy: { slabs: [proxySlab], nx: PG.nx, inset: SHADOW_PROXY_INSET } },
     ));
     const [merged, patches] = await Promise.all([mergedP, patchesP]);
-    const skin = merged.skin, S = merged.extra;
+    const skin = merged.skin, proxy = merged.proxy, S = merged.extra;
     const masks = patches.map(p => ({ view: p.view, mirror: p.mirror, ...p.mask }));
     const skinArgs = { positions: skin.positions, normals: skin.normals, indices: skin.indices, regA: skin.regA, regB: skin.regB };
     const srP = Promise.all(Array.from({ length: workers }, (_, k) => pool.run<{ blue: StrandRoots; white: StrandRoots }>('skinRoots', {
@@ -71,9 +111,16 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     g.setIndex(new THREE.BufferAttribute(skin.indices, 1));
     g.computeBoundingSphere();
     const root = new THREE.Group();root.name = 'whale-hat';
-    const skinMesh = new THREE.Mesh(g, whaleSkinMaterial());skinMesh.name = 'whale-hat-skin';
+    const skinMesh = new THREE.Mesh(g, whaleSkinMaterial());
+    skinMesh.name = 'whale-hat-skin';skinMesh.userData.facilityShadowCaster = false;
+    const shadowGeo = new THREE.BufferGeometry();
+    shadowGeo.setAttribute('position', new THREE.BufferAttribute(proxy.positions, 3));
+    shadowGeo.setIndex(new THREE.BufferAttribute(proxy.indices, 1));
+    const shadowMesh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicNodeMaterial());
+    shadowMesh.name = 'whale-hat-shadow';shadowMesh.layers.set(SHADOW_ONLY_LAYER);
+    shadowMesh.userData.groundReceiver = true;
     const textures: THREE.Texture[] = [];
-    root.add(skinMesh, buildEyes(S));
+    root.add(skinMesh, shadowMesh, buildEyes(S));
     for(const p of patches) {
       const built = patchMesh(p);
       root.add(built.group);textures.push(...built.textures);
@@ -81,11 +128,7 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
     await yieldToPage();
 
     const [trim, spout] = await Promise.all([trimP, spoutP]);
-    const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(trim.positions, 3));
-    tg.setAttribute('normal', new THREE.BufferAttribute(trim.normals, 3));
-    tg.setIndex(new THREE.BufferAttribute(trim.indices, 1));
-    const trimMesh = new THREE.Mesh(tg, new THREE.MeshStandardNodeMaterial({ color: 14210262, roughness: .9 }));trimMesh.name = 'whale-hat-trim';
+    const trimMesh = new THREE.Mesh(trimCoreGeometry(trim), new THREE.MeshStandardNodeMaterial({ color: 14210262, roughness: .9 }));trimMesh.name = 'whale-hat-trim';
     const hanging = buildHanging();
     root.add(trimMesh, spoutMesh(spout.mesh), hanging.group);
     await yieldToPage();
@@ -96,27 +139,27 @@ export async function buildWhaleHat(renderer: THREE.WebGPURenderer, { workers, f
       createStrands(renderer, blue, {
         name: 'whale-fur-blue', ...fur, P: 4, width: .011, tipWidth: .25, wave: .1, waveFreq: 2, droop: .05,
         rootColor: [.01, .1, .58], tipColor: [.07, .36, .97], aoRoot: .55, aoPow: .8, rampPow: .9,
-        spec1: [.12, 50], spec2: [.25, 10], diffSoft: .6, stiffRoot: .7, stiffTip: .4,
+        spec1: [.12, 50], spec2: [.25, 10], diffSoft: .6, stiffRoot: .7, stiffTip: .4, backCull: -.45,
       }),
       createStrands(renderer, white, {
         name: 'whale-fur-white', ...fur, P: 4, width: .011, tipWidth: .25, wave: .12, waveFreq: 2, droop: .05,
         rootColor: [.86, .84, .87], tipColor: [.97, .95, .97], aoRoot: .88, aoPow: .9, visFloor: .78,
-        spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .4,
+        spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .4, backCull: -.45,
       }),
       createStrands(renderer, trimR, {
         name: 'whale-fur-trim', ...fur, P: 6, width: .0095, tipWidth: .2, wave: .07, waveFreq: 1.6, droop: .04,
         rootColor: [.86, .84, .88], tipColor: [.98, .96, .99], aoRoot: .85, aoPow: .9, visFloor: .8,
-        spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .35,
+        spec1: [.03, 60], spec2: [.05, 10], diffSoft: .85, stiffRoot: .7, stiffTip: .35, backCull: -2,
       }),
       createStrands(renderer, spout.roots, {
         name: 'whale-fur-spout', ...fur, P: 6, width: .012, tipWidth: .2, wave: .2, waveFreq: 2.5, droop: .02,
         rootColor: [.3, .6, .96], tipColor: [.6, .82, 1], tipWhite: [.97, .98, 1], aoRoot: .85, aoPow: .9, visFloor: .75,
-        spec1: [.04, 60], spec2: [.1, 12], diffSoft: .7, stiffRoot: .75, stiffTip: .35,
+        spec1: [.04, 60], spec2: [.1, 12], diffSoft: .7, stiffRoot: .75, stiffTip: .35, backCull: -2,
       }),
       ...poms.map((pr, k) => createStrands(renderer, pr, {
         name: `whale-fur-pom-${k}`, ...fur, P: 6, width: .013, tipWidth: .2, wave: .15, waveFreq: 2.5, droop: .04,
         rootColor: [.22, .5, .92], tipColor: [.42, .68, .98], tipWhite: [.8, .9, 1], aoRoot: .75, aoPow: .8, visFloor: .7,
-        spec1: [.05, 60], spec2: [.12, 12], diffSoft: .7, stiffRoot: .8, stiffTip: .45,
+        spec1: [.05, 60], spec2: [.12, 12], diffSoft: .7, stiffRoot: .8, stiffTip: .45, backCull: -2,
       })),
     ];
     for(const s of systems)root.add(s.mesh);

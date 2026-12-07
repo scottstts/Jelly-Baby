@@ -98,6 +98,27 @@ export class FacilityShadows {
     }
     return field;
   }
+  /** Expand a registered group's envelope only if `box` leaves it, preventing shadow clipping when a carried prop wanders. */
+  expandEnvelope(group:THREE.Group,box:THREE.Box3,pad=.25) {
+    const item=this.envelopes.find(entry=>entry.group===group);
+    if(!item||item.bounds.containsBox(box))return;
+    if(box.min.x<item.bounds.min.x)item.bounds.min.x=box.min.x-pad;
+    if(box.min.y<item.bounds.min.y)item.bounds.min.y=Math.min(0,box.min.y);
+    if(box.min.z<item.bounds.min.z)item.bounds.min.z=box.min.z-pad;
+    if(box.max.x>item.bounds.max.x)item.bounds.max.x=box.max.x+pad;
+    if(box.max.y>item.bounds.max.y)item.bounds.max.y=box.max.y+.04;
+    if(box.max.z>item.bounds.max.z)item.bounds.max.z=box.max.z+pad;
+    for(const field of this.receiverFields.values())field.expandEnvelope(group,box,pad);
+    this.fitBounds();this.targetDirty=true;
+  }
+  /** Restore a registered group's envelope (e.g. on world reset). */
+  setEnvelope(group:THREE.Group,bounds:THREE.Box3) {
+    const item=this.envelopes.find(entry=>entry.group===group);
+    if(!item||item.bounds.equals(bounds))return;
+    item.bounds.copy(bounds);
+    for(const field of this.receiverFields.values())field.setEnvelope(group,bounds);
+    this.fitBounds();this.targetDirty=true;
+  }
   setLighting(incoming:THREE.Vector3,windowFraction:number) {
     if(incoming.y>=-.01)throw new Error('Facility shadows require a downward light direction');
     const x=incoming.x/incoming.y,z=incoming.z/incoming.y,floor=this.receiverHeight;
@@ -119,8 +140,8 @@ export class FacilityShadows {
       }
     }
     const padded=this.bounds.clone().expandByScalar(.012),span=padded.getSize(new THREE.Vector2());
-    const width=this.referenceSpan?Math.max(FACILITY_SHADOW_SIZE,Math.ceil(FACILITY_SHADOW_SIZE*span.x/this.referenceSpan.x)):FACILITY_SHADOW_SIZE;
-    const height=this.referenceSpan?Math.max(FACILITY_SHADOW_SIZE,Math.ceil(FACILITY_SHADOW_SIZE*span.y/this.referenceSpan.y)):FACILITY_SHADOW_SIZE;
+    const width=Math.min(2048,this.referenceSpan?Math.max(FACILITY_SHADOW_SIZE,Math.ceil(FACILITY_SHADOW_SIZE*span.x/this.referenceSpan.x)):FACILITY_SHADOW_SIZE);
+    const height=Math.min(2048,this.referenceSpan?Math.max(FACILITY_SHADOW_SIZE,Math.ceil(FACILITY_SHADOW_SIZE*span.y/this.referenceSpan.y)):FACILITY_SHADOW_SIZE);
     if(this.target.width!==width||this.target.height!==height)this.target.setSize(width,height);
     this.shadowTexelNode.value.set(1/width,1/height);
     this.projectionVersion++;

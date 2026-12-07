@@ -12,9 +12,21 @@ export function mergeInWorker<T>(worker:Worker,slabs:readonly object[],extra?:Re
     worker.onerror=event=>{worker.terminate();reject(new Error(event.message||'A hat skin worker failed'));};
     worker.onmessageerror=()=>{worker.terminate();reject(new Error('A hat skin worker returned an unreadable message'));};
     const transfer:ArrayBuffer[]=[];
-    for(const slab of slabs)for(const buffer of skinBuffers(slab))if(!transfer.includes(buffer))transfer.push(buffer);
+    const collect=(value:unknown)=>{
+      if(!value||typeof value!=='object')return;
+      if(Array.isArray(value)){for(const item of value)collect(item);return;}
+      for(const buffer of skinBuffers(value))if(!transfer.includes(buffer))transfer.push(buffer);
+    };
+    collect(slabs);
+    if(extra)for(const value of Object.values(extra))collect(value);
     worker.postMessage({...extra,slabs},transfer);
   });
+}
+
+/** Shift mesh positions inward along unit normals so a coarse shadow proxy stays behind the fine skin. */
+export function insetPositions(positions:Float32Array,normals:Float32Array,inset:number) {
+  for(let i=0;i<positions.length;i++)positions[i]-=normals[i]*inset;
+  return positions;
 }
 
 /** Typed-array buffers of a merged skin, for transfer. */

@@ -29,7 +29,7 @@ const HANG = {
   cordR: .12,
   knotYaw: Math.PI / 7
 };
-function knotCurve(n = 720) {
+function knotCurve(n = 112) {
   let pts = [];
   for (let i = 0; i < n; i++) {
     let t = i / n * Math.PI * 2, r = .38 + .9 * Math.pow(Math.abs(Math.sin(2 * t)), .9), wob = .12 * Math.cos(6 * t);
@@ -41,7 +41,7 @@ function knotCurve(n = 720) {
   }
   return pts;
 }
-function centreCurve(n = 360) {
+function centreCurve(n = 56) {
   let pts = [];
   for (let i = 0; i < n; i++) {
     let t = i / n * Math.PI * 2, r = .42 / Math.pow(Math.pow(Math.abs(Math.cos(t)), 4) + Math.pow(Math.abs(Math.sin(t)), 4), .25);
@@ -136,42 +136,40 @@ function buildHanging() {
     roughness: .9
   });
   let hangers: WhaleHanger[] = [];
+  let sc = HANG.knotR;
+  let knotGeos = [
+    knotCurve().map(([a, b, c]) => [a * sc, b * sc, c * sc]),
+    centreCurve().map(([a, b, c]) => [a * sc, b * sc, c * sc]),
+  ].map(path => geo(tube(path, HANG.cordR * 1.05, { closed: !0, seg: 8 })));
+  let knotTop = HANG.knotY + HANG.knotR * .55, knotBot = HANG.knotY - HANG.knotR * .55;
+  let cordPath = (y0: number, y1: number, n = 4) => Array.from({ length: n }, (_, i) => [
+    0,
+    y0 + (y1 - y0) * (i / (n - 1)) - HANG.top,
+    0
+  ]);
+  let cordGeos = [[HANG.top + .25, knotTop - .05], [knotBot + .1, HANG.beadY + HANG.beadR * .6]]
+    .map(([a, b]) => geo(tube(cordPath(a, b), HANG.cordR, { seg: 8 })));
+  let beadGeo = new THREE.SphereGeometry(HANG.beadR, 24, 16);
+  let coreGeo = new THREE.SphereGeometry(HANG.pomCore, 12, 8);
   for (let sx of [-1, 1]) {
     // Everything below is laid out in the hinge's frame.
     let pivot = new THREE.Group();
     pivot.position.set(HANG.x * sx, HANG.top, HANG.z), group.add(pivot), hangers.push({ pivot, sx, pendulum: new Pendulum(pivot.position) });
-    let x = 0, z = 0, knotTop = HANG.knotY + HANG.knotR * .55, knotBot = HANG.knotY - HANG.knotR * .55, cordPath = (y0: number, y1: number, n = 40) => Array.from({ length: n }, (_, i) => [
-      x,
-      y0 + (y1 - y0) * (i / (n - 1)) - HANG.top,
-      z
-    ]);
-    for (let [a, b] of [[HANG.top + .25, knotTop - .05], [knotBot + .1, HANG.beadY + HANG.beadR * .6]]) {
-      let m = new THREE.Mesh(geo(tube(cordPath(a, b), HANG.cordR, { seg: 20 })), cordMat);
+    for (let cg of cordGeos) {
+      let m = new THREE.Mesh(cg, cordMat);
       m.castShadow = m.receiveShadow = !0, pivot.add(m);
     }
     let kq = new THREE.Group();
-    kq.position.set(x, HANG.knotY - HANG.top, z), kq.rotation.y = HANG.knotYaw * sx;
-    let sc = HANG.knotR, ear = knotCurve().map(([a, b, c]) => [
-      a * sc,
-      b * sc,
-      c * sc
-    ]), ctr = centreCurve().map(([a, b, c]) => [
-      a * sc,
-      b * sc,
-      c * sc
-    ]);
-    for (let path of [ear, ctr]) {
-      let m = new THREE.Mesh(geo(tube(path, HANG.cordR * 1.05, {
-        closed: !0,
-        seg: 18
-      })), knotMat);
+    kq.position.set(0, HANG.knotY - HANG.top, 0), kq.rotation.y = HANG.knotYaw * sx;
+    for (let kg of knotGeos) {
+      let m = new THREE.Mesh(kg, knotMat);
       m.castShadow = m.receiveShadow = !0, kq.add(m);
     }
     pivot.add(kq);
-    let bead = new THREE.Mesh(new THREE.SphereGeometry(HANG.beadR, 64, 48), goldMat);
-    bead.position.set(x, HANG.beadY - HANG.top, z), bead.castShadow = bead.receiveShadow = !0, pivot.add(bead);
-    let core = new THREE.Mesh(new THREE.SphereGeometry(HANG.pomCore, 48, 32), coreMat);
-    core.position.set(x, HANG.pomY - HANG.top, z), core.userData.furRadius = HANG.pomR, pivot.add(core);
+    let bead = new THREE.Mesh(beadGeo, goldMat);
+    bead.position.set(0, HANG.beadY - HANG.top, 0), bead.castShadow = bead.receiveShadow = !0, pivot.add(bead);
+    let core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.set(0, HANG.pomY - HANG.top, 0), core.userData.furRadius = HANG.pomR, pivot.add(core);
   }
   return { group, hangers };
 }

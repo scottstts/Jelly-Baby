@@ -1,4 +1,4 @@
-import { Color, Vector3 } from 'three/webgpu';
+import { Color, Vector3, type Camera } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 
 /**
@@ -12,6 +12,8 @@ import { uniform } from 'three/tsl';
 export const strandLight={
   /** World direction toward the window. */
   direction:uniform(new Vector3(0,1,0)),
+  /** View-space direction toward the window, refreshed per camera before fur draws. */
+  viewDirection:uniform(new Vector3(0,1,0)),
   /** Window irradiance as a colour (linear). */
   color:uniform(new Color(0,0,0)),
   /** The environment irradiance's share that is not the window. */
@@ -22,6 +24,12 @@ export type StrandLightSource={incoming:Vector3;color:Color;irradiance:number;wi
 
 export function setStrandLighting(light:StrandLightSource) {
   strandLight.direction.value.copy(light.incoming).negate().normalize();
+  strandLight.viewDirection.value.copy(strandLight.direction.value);
   strandLight.color.value.copy(light.color).multiplyScalar(light.irradiance);
   strandLight.ambient.value=1-light.windowFraction;
+}
+
+/** Transform the window key-light direction into the active camera's view space once per render. */
+export function syncStrandLightView(camera:Camera) {
+  strandLight.viewDirection.value.copy(strandLight.direction.value).transformDirection(camera.matrixWorldInverse);
 }

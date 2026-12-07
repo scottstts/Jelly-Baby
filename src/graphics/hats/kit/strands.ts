@@ -1,15 +1,17 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, abs, attribute, cameraPosition, cameraViewMatrix, cos, cross, diffuseColor, dot, float, fract, instanceIndex,
-  instancedArray, int, length, max, min, mix, modelViewMatrix, modelWorldMatrixInverse, normalize,
-  positionViewDirection, pow, saturate, sin, smoothstep, sqrt, step, storage, texture3D, time,
-  transformNormalToView, uniform, varying, vec3, vec4,
+  Fn, If, Loop, abs, attribute, cos, cross, diffuseColor, dot, float, fract, instanceIndex,
+  instancedArray, int, length, max, min, mix, modelViewMatrix, normalize,
+  positionViewDirection, pow, saturate, select, sin, smoothstep, sqrt, step, storage, texture3D, time,
+  transformNormalToView, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type Node from 'three/src/nodes/core/Node.js';
 import type NodeBuilder from 'three/src/nodes/core/NodeBuilder.js';
 import type { LightingModelDirectInput } from 'three/src/nodes/core/LightingModel.js';
 import type PhysicalLightingModel from 'three/src/nodes/functions/PhysicalLightingModel.js';
-import { strandLight } from './strand-lighting.ts';
+import { strandLight, syncStrandLightView } from './strand-lighting.ts';
+
+const tmpInvMatrix = new THREE.Matrix4();
 
 type Float=Node<'float'>;
 type Vec3=Node<'vec3'>;
@@ -46,6 +48,8 @@ export type StrandOptions={
   spec1?:readonly [number,number];spec2?:readonly [number,number];diffSoft?:number;
   stiffRoot?:number;stiffTip?:number;damping?:number;gravity?:number;wind?:number;
   volumeNormal?:number;alphaCoverage?:boolean;
+  /** Back-hemisphere cull dot threshold against camera view at strand root (<= -1 disables). */
+  backCull?:number;
   model?:THREE.Matrix4;
   /** The hat's collision field for the strands (hat units). */
   sdf?:{texture:THREE.Data3DTexture;min:number[];size:number[];voxel:number};
@@ -92,8 +96,8 @@ class StrandLightingModel extends THREE.LightingModel {
     const s1 = pow(saturate(float(1).sub(th1.mul(th1))), float(spec1[1])).mul(spec1[0]);
     const s2 = pow(saturate(float(1).sub(th2.mul(th2))), float(spec2[1])).mul(spec2[0]);
     const spec = vec3(s1).add(albedo.mul(specTint).mul(s2)).mul(mix(float(.5), float(1), rnd)).mul(vis).mul(depthAtt);
-    const back = saturate(dot(V.negate(), L));
-    const trans = albedo.mul(pow(back, float(4)).mul(along).mul(.35));
+    const back = saturate(dot(V.negate(), L)), b2 = back.mul(back);
+    const trans = albedo.mul(b2.mul(b2).mul(along).mul(.35));
     reflectedLight.directDiffuse.addAssign(lightColor.mul(diff.add(trans)).mul(1 / Math.PI));
     reflectedLight.directSpecular.addAssign(lightColor.mul(spec).mul(1 / Math.PI));
   }
@@ -102,8 +106,7 @@ class StrandLightingModel extends THREE.LightingModel {
     const { irradiance, reflectedLight } = builder.context as {irradiance:Vec3;reflectedLight:Reflected};
     reflectedLight.indirectDiffuse.addAssign(irradiance.mul(diffuseColor.rgb).mul(this.p.aoNode).mul(strandLight.ambient).mul(1 / Math.PI));
     // The environment's window, through the strand model as the reference's key light was.
-    const lightDirection = normalize(cameraViewMatrix.mul(vec4(strandLight.direction, 0)).xyz);
-    this.direct({ lightDirection, lightColor: strandLight.color, reflectedLight } as unknown as LightingModelDirectInput);
+    this.direct({ lightDirection: strandLight.viewDirection, lightColor: strandLight.color, reflectedLight } as unknown as LightingModelDirectInput);
   }
 }
 
@@ -229,7 +232,7 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
   geo.setIndex(idx);
   geo.setAttribute('aNrm', new THREE.InstancedBufferAttribute(roots.nrm, 4));
   geo.setAttribute('aCol', new THREE.InstancedBufferAttribute(roots.col, 4));
-  geo.setAttribute('aCen', new THREE.InstancedBufferAttribute(roots.cen ?? new Float32Array(S * 4), 4));
+  if(roots.cen) geo.setAttribute('aCen', new THREE.InstancedBufferAttribute(roots.cen, 4));
   geo.instanceCount = S;
   // Conservative bound of every strand in hat units (the reference's own), so the fur is
   // frustum-culled with the rest of the hat.
@@ -237,44 +240,66 @@ export function createStrands(renderer:THREE.WebGPURenderer, roots:StrandRoots, 
 
   const posRead = storage(posBuf.value, 'vec4', S * P).toReadOnly();
   const uWidth = uniform(o.width * (o.widthScale ?? 1)), uTipWidth = uniform(o.tipWidth ?? .2);
+  const uCameraLocal = uniform(new THREE.Vector3(0, 0, 100));
   const sA = attribute<'float'>('seg', 'float'), sdA = attribute<'float'>('side', 'float');
   const hBase = int(instanceIndex).mul(P);
+  const pRoot = posRead.element(hBase).xyz;
   const pCur = posRead.element(hBase.add(int(sA))).xyz;
   const pNext = posRead.element(hBase.add(int(min(sA.add(1), float(P - 1))))).xyz;
   const pPrev = posRead.element(hBase.add(int(max(sA.sub(1), float(0))))).xyz;
   const tv = pNext.sub(pPrev), hT = tv.div(max(length(tv), 1e-6));
-  // The camera, brought into the hat's frame: ribbons face it whatever carries the hat.
-  const cameraLocal = modelWorldMatrixInverse.mul(vec4(cameraPosition, 1)).xyz;
-  const toCam = normalize(cameraLocal.sub(pCur)), sc = cross(hT, toCam), sideDir = sc.div(max(length(sc), 1e-4));
+  // The camera, brought into the hat's frame once per draw in onBeforeRender: ribbons face it whatever carries the hat.
+  const toCam = normalize(uCameraLocal.sub(pCur)), sc = cross(hT, toCam), sideDir = sc.div(max(length(sc), 1e-4));
   const along = sA.div(P - 1), wTaper = mix(float(1), uTipWidth, pow(along, float(.8)));
-  const hLocal = pCur.add(sideDir.mul(sdA.mul(uWidth.mul(wTaper))));
-  const aN = attribute<'vec4'>('aNrm', 'vec4'), aCen = attribute<'vec4'>('aCen', 'vec4');
-  const cenW = uModel.mul(vec4(aCen.xyz, 1)).xyz, radial = pCur.sub(cenW);
+  const aN = attribute<'vec4'>('aNrm', 'vec4');
   const nSkin = normalize(uModel.mul(vec4(aN.xyz, 0)).xyz);
-  const nLocal = normalize(mix(nSkin, radial.div(max(length(radial), 1e-4)), aCen.w.mul(o.volumeNormal ?? .85)));
-  const vTan = varying(hT, 'vTanW'), vAlong = varying(along, 'vAlong'), vSide = varying(sdA, 'vSide'), vNrm = varying(nLocal, 'vNrmW');
-  const aC = attribute<'vec4'>('aCol', 'vec4'), rnd = fract(aN.w.mul(7.31));
-  const tanView = normalize(modelViewMatrix.mul(vec4(vTan, 0)).xyz), nrmView = transformNormalToView(vNrm);
-  const occ = mix(float(o.aoRoot), float(1), pow(vAlong, float(o.aoPow ?? .9)));
+  let nLocal:Vec3 = nSkin, nRoot:Vec3 = nSkin;
+  if(roots.cen) {
+    const aCen = attribute<'vec4'>('aCen', 'vec4'), volW = aCen.w.mul(o.volumeNormal ?? .85);
+    const cenW = uModel.mul(vec4(aCen.xyz, 1)).xyz, radial = pCur.sub(cenW), radialRoot = pRoot.sub(cenW);
+    nLocal = normalize(mix(nSkin, radial.div(max(length(radial), 1e-4)), volW));
+    nRoot = normalize(mix(nSkin, radialRoot.div(max(length(radialRoot), 1e-4)), volW));
+  }
+  let hLocal:Vec3 = pCur.add(sideDir.mul(sdA.mul(uWidth.mul(wTaper))));
+  const backCull = o.backCull ?? -.45;
+  if(backCull > -1) {
+    // Collapse far-side strands to a degenerate zero-area ribbon at their root (identical for all vertices of the strand).
+    const toCamRoot = normalize(uCameraLocal.sub(pRoot));
+    hLocal = select(dot(nRoot, toCamRoot).lessThan(float(backCull)), pRoot, hLocal);
+  }
+  // Hoist view-space tangent/normal, colour ramp, AO and per-strand random to the vertex stage.
+  const aC = attribute<'vec4'>('aCol', 'vec4');
+  const occV = mix(float(o.aoRoot), float(1), pow(along, float(o.aoPow ?? .9)));
+  const rampV = pow(along, float(o.rampPow ?? .8));
+  let baseColV = mix(vec3(...o.rootColor), vec3(...o.tipColor), rampV).mul(aC.x);
+  if(o.tipWhite) baseColV = mix(baseColV, vec3(...o.tipWhite), aC.w.mul(pow(along, float(o.whitePow ?? .7))));
+  const vTanView = varying(normalize(modelViewMatrix.mul(vec4(hT, 0)).xyz), 'vTanV');
+  const vNrmView = varying(transformNormalToView(nLocal), 'vNrmV');
+  const vColOcc = varying(vec4(baseColV, occV), 'vColOcc');
+  const vAlongRnd = varying(vec2(along, fract(aN.w.mul(7.31))), 'vAlongRnd');
+  const tanView = normalize(vTanView), nrmView = normalize(vNrmView);
   const mat = new StrandMaterial({
-    tanView, nrmView, along: vAlong, rnd,
+    tanView, nrmView, along: vAlongRnd.x, rnd: vAlongRnd.y,
     spec1: o.spec1 ?? [.18, 80], spec2: o.spec2 ?? [.35, 18], shift1: -.12, shift2: .16, specTint: 1,
-    diffSoft: o.diffSoft ?? .55, depthAtt: occ, aoNode: occ, visFloor: o.visFloor ?? 0,
+    diffSoft: o.diffSoft ?? .55, depthAtt: vColOcc.w, aoNode: vColOcc.w, visFloor: o.visFloor ?? 0,
   });
-  const ramp = pow(vAlong, float(o.rampPow ?? .8));
-  let baseCol = mix(vec3(...o.rootColor), vec3(...o.tipColor), ramp).mul(varying(aC.x, 'vShade'));
-  if(o.tipWhite) baseCol = mix(baseCol, vec3(...o.tipWhite), varying(aC.w, 'vWhite').mul(pow(vAlong, float(o.whitePow ?? .7))));
-  mat.colorNode = baseCol;
+  mat.colorNode = vColOcc.xyz;
   mat.normalNode = nrmView;
   mat.roughness = 1;mat.metalness = 0;
   mat.positionNode = hLocal;
   if(o.alphaCoverage) {
-    mat.opacityNode = float(1).sub(smoothstep(float(.82), float(1), vAlong).mul(.85)).mul(float(1).sub(pow(abs(vSide), float(4))));
+    const vSide = varying(sdA, 'vSide');
+    mat.opacityNode = float(1).sub(smoothstep(float(.82), float(1), vAlongRnd.x).mul(.85)).mul(float(1).sub(pow(abs(vSide), float(4))));
     mat.alphaToCoverage = true;
   }
+  // Keep DoubleSide: strands curving across the view ray can twist sideDir between segments.
   mat.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = o.name ?? 'fur';
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    uCameraLocal.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(tmpInvMatrix.copy(mesh.matrixWorld).invert());
+    syncStrandLightView(camera);
+  };
   return {
     mesh, count: S, renderer, simNode, settleNode,
     uniforms: { uModel, uDamping, uGravity, uStiffRoot, uStiffTip, uWind, uImpulse, uWidth, uSettleSteps },

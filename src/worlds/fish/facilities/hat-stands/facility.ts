@@ -10,10 +10,11 @@ import { HatStandsPhysics } from './physics.ts';
 import { HatStands } from './graphics.ts';
 
 /**
- * Worn hats travel with her, so their shadow envelope is her usual play area (spawn, the
- * rice table and the stands) rather than the stands alone.
+ * Worn hats travel with her, so their shadow envelope covers a broad play area around
+ * spawn, the rice table and the stands, and expands in steps if she wanders further.
  */
-const PLAY_ENVELOPE=new Box3(new Vector3(-.2,0,-.12),new Vector3(.38,.17,.14));
+const PLAY_ENVELOPE=new Box3(new Vector3(-.45,0,-.32),new Vector3(.55,.18,.48));
+const WORN_SHADOW_RADIUS=.085;
 
 /**
  * The fish world's hat stands: three hats, each on its own stand on the floor, worn with
@@ -26,17 +27,22 @@ export class HatStandsFacility implements Facility {
   readonly visual:HatStands;
   readonly collision:FacilityCollision;
   private readonly room:Group;
+  private readonly shadows:FacilityShadows;
+  private readonly baseEnvelope:Box3;
+  private readonly wornBounds=new Box3();
   private readonly motions:HatMotion[];
   private readonly position=new Vector3();
   private readonly orientation=new Quaternion();
 
   constructor(room:Group,body:SoftBody,shadows:FacilityShadows,hats:readonly HatBuild[]) {
     this.room=room;
+    this.shadows=shadows;
     this.physics=new HatStandsPhysics(body);
     this.visual=new HatStands(hats);
     this.collision=new FacilityCollision(body);this.collision.registerBoxes(this.visual.collisionBoxes);
     room.add(this.visual.group);
-    shadows.add(this.visual.group,PLAY_ENVELOPE.clone().union(this.visual.bounds));
+    this.baseEnvelope=PLAY_ENVELOPE.clone().union(this.visual.bounds);
+    shadows.add(this.visual.group,this.baseEnvelope);
     this.motions=hats.map(hat=>new HatMotion(hat));
     settleStrandBatch(this.motions.map((motion,i)=>({systems:motion.prepareSettle(),steps:FISH_HATS[i].settleSteps})));
   }
@@ -85,6 +91,9 @@ export class HatStandsFacility implements Facility {
     if(index===null)return;
     this.physics.wornPlacement(index,this.position,this.orientation);
     this.visual.updateWorn(index,this.position,this.orientation);
+    this.wornBounds.min.set(this.position.x-WORN_SHADOW_RADIUS,0,this.position.z-WORN_SHADOW_RADIUS);
+    this.wornBounds.max.set(this.position.x+WORN_SHADOW_RADIUS,this.position.y+.09,this.position.z+WORN_SHADOW_RADIUS);
+    this.shadows.expandEnvelope(this.visual.group,this.wornBounds,.3);
   }
 
   /** Fur and tassels: every frame for the worn hat, briefly after any hat is moved. */
@@ -100,6 +109,7 @@ export class HatStandsFacility implements Facility {
     const worn=this.physics.wornIndex;
     this.physics.reset();
     if(worn!==null){this.visual.placeOnStand(worn);this.visual.setWornCollision(null);}
+    this.shadows.setEnvelope(this.visual.group,this.baseEnvelope);
     const toSettle=this.motions.flatMap((motion,i)=>i===worn||motion.isSettling?[{systems:motion.prepareSettle(),steps:FISH_HATS[i].settleSteps}]:[]);
     settleStrandBatch(toSettle);
   }
