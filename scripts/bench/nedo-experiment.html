@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jelly Baby — WASM XPBD vs NeDO WebGPU Experiment</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #141416;
+        color: #f4f4f5;
+      }
+      header {
+        padding: 12px 18px;
+        background: #1e1e22;
+        border-bottom: 1px solid #2e2e35;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      #status {
+        font-size: 13px;
+        color: #a3e635;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button {
+        background: #2b2b33;
+        color: #f4f4f5;
+        border: 1px solid #3f3f4a;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:hover { background: #3b3b47; }
+      #viewport {
+        width: 100%;
+        height: 44vh;
+        min-height: 320px;
+        position: relative;
+        background: #e8d9c3;
+        overflow: hidden;
+      }
+      #viewport canvas {
+        width: 100% !important;
+        height: 100% !important;
+        display: block;
+      }
+      .labels {
+        position: absolute;
+        bottom: 10px;
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-around;
+        pointer-events: none;
+        font-weight: 600;
+        font-size: 14px;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      }
+      .label-wasm { color: #365314; }
+      .label-nedo { color: #0c4a6e; }
+      #report {
+        padding: 16px 20px 40px;
+        font-size: 12px;
+      }
+      .summary-bar {
+        background: #1e1e24;
+        border: 1px solid #2f2f38;
+        padding: 10px 14px;
+        border-radius: 8px;
+        line-height: 1.6;
+        margin-bottom: 14px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 20px;
+        background: #1a1a1f;
+      }
+      th, td {
+        border: 1px solid #2d2d36;
+        padding: 6px 8px;
+        text-align: left;
+      }
+      th { background: #23232a; color: #d4d4d8; }
+      h3 { margin: 16px 0 8px; font-size: 14px; color: #e4e4e7; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong>Jelly Baby Soft-Body Experiment</strong>
+        <div id="status">Starting...</div>
+      </div>
+      <div class="controls">
+        <button data-scenario="drop">Drop (+4cm)</button>
+        <button data-scenario="stretch">Crown Stretch</button>
+        <button data-scenario="shake">Violent 2-Grab Shake</button>
+        <button data-material="matched">NeDO: Jelly Exact (mu=1200, K=65k)</button>
+        <button data-material="preset">NeDO: SoftBodyPresets.jelly (E=30k)</button>
+      </div>
+    </header>
+    <div id="viewport">
+      <div class="labels">
+        <span class="label-wasm">LEFT: Custom WASM XPBD (Green)</span>
+        <span class="label-nedo">RIGHT: NeDO WebGPU Neural (Blue)</span>
+      </div>
+    </div>
+    <div id="report">Running benchmarks...</div>
+    <script type="module" src="/scripts/bench/nedo-experiment.mjs"></script>
+  </body>
+</html>
