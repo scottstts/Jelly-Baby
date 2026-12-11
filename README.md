@@ -14,8 +14,7 @@ crown, give it a hop, then let go and watch the wobble travel through it. The
 room is quiet enough to notice the details: the window light on the table, the
 soft thump of a landing, the face changing its mind halfway through a stretch.
 
-Choose a flavor when the mood changes. Lime is the default; strawberry,
-blueberry, and lemon are waiting in the palette.
+Choose a flavor when the mood changes. Green is the default; White, red, yellow, cyan, blue & magenta are waiting in the palette.
 
 ## Make it move
 
