@@ -61,7 +61,7 @@ The turf registers with the same ground receiver used by the tabletop. Facility
 occlusion reuses the floor projection at pitch height, excluding geometry below
 the receiver so the slab cannot shadow itself. Both jellies use the same optical
 shadow/contact sampling, coefficients, and facility tent filter. The goalie runs
-the player's `RefractiveLightField` and `OpticalTransport`, with blueberry
+the player's `RefractiveLightField` and `OpticalTransport`, with white
 absorption and the player's current measured light direction. Its contribution
 is disabled outside Soccer. Like the player, the transmitting goalie mesh and
 its face are excluded from the opaque caustic receiver layer; its caustics land
