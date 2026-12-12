@@ -17,12 +17,12 @@ loading overlay, and warms the destination before resuming. See
 | Browser shell | `src/main.ts`, `src/style.css`, `index.html` | Create the loading/error UI, expose controls, load the runtime, and style the page. |
 | Runtime orchestration | `src/app/runtime.ts` | Construct subsystems, connect callbacks, perform warmup, run the frame order, and dispose resources. |
 | Physics | `src/physics/*`, `src/app/fixed-step.ts`, `src/app/locomotion.ts` | Advance the soft body, contact, grabbing, posture, jumping, and fixed-rate time. |
-| Character rendering | `src/graphics/character/*` | Render the body, attach the face to the deformed skin, animate expression, and define jelly flavors. |
+| Character rendering | `src/graphics/character/*` | Render the body, attach the face to the deformed skin, animate expression, and define jelly colors. |
 | Scene rendering | `src/graphics/scene/*` | Configure WebGPU, load and edit the HDR lighting, draw the table, and apply the final image pipeline. |
 | Light transport | `src/graphics/optics/*` | Produce the GPU caustic field and asynchronous thickness/shadow fields. |
 | Shared facility plumbing | `src/facilities/*` | Provide the facility contract, selection, collision, shadows, sound, and portal implementation. |
 | World-owned features | `src/worlds/main/*`, `src/worlds/toy-track/*` | Keep each world's layouts, scenery, and facility implementations together. |
-| Input and sound | `src/app/input.ts`, `src/app/sound.ts`, `src/app/flavor-picker.ts` | Translate pointer, keyboard, and touch input into simulation commands and connect presentation audio. |
+| Input and sound | `src/app/input.ts`, `src/app/sound.ts`, `src/app/color-picker.ts` | Translate pointer, keyboard, and touch input into simulation commands and connect presentation audio. |
 
 The source tree is organized by ownership rather than by one flat list of
 subsystems: application wiring lives in `app`, reusable facility infrastructure
@@ -53,7 +53,7 @@ local `try` block still reaches the visible error card.
    Audio while the rest of the scene loads.
 3. Load and PMREM-prepare both day and night environments, the jelly cage, and the table texture set during the loading screen. Start the large table texture uploads as soon as those maps arrive, then build the
    soft body, baby, optical field, table, composite pipeline, locomotion rig,
-   facility manager, flavor picker, and input. The optical worker starts as soon
+   facility manager, color picker, and input. The optical worker starts as soon
    as the body/optical field exist so its BVH initialization overlaps the rest of
    CPU scene construction instead of extending the end of the loading screen.
 4. Attach reset, sound, facility, resize, and failure callbacks.
@@ -122,7 +122,7 @@ Reset is initiated from the reset button only:
 
 The normal disposal path stops the animation loop, removes input listeners,
 terminates the transport worker, disconnects the resize observer, disposes the
-facility manager, shadow field, flavor picker, composite pipeline, character,
+facility manager, shadow field, color picker, composite pipeline, character,
 table, environment, optical targets, and renderer. `pagehide` triggers disposal
 unless the page is being persisted, and Vite HMR uses the same cleanup path.
 

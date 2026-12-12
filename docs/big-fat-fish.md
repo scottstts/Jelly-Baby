@@ -3,7 +3,7 @@
 The character button in the top-right group swaps the jelly baby for an opaque
 character built from one authored GLB. She uses the same soft-body solver, force
 rig, grabbing, input, camera, floor and sound as the jelly baby. She does not
-use the jelly's worlds, facilities, portals, flavors, caustics or optical proxy.
+use the jelly's worlds, facilities, portals, colors, caustics or optical proxy.
 Her play area is the bare table plus her own props (the rice table, below),
 under a `fish-room` root shown only while she plays.
 

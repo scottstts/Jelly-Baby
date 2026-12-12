@@ -39,7 +39,7 @@ does not trigger the post-release chuckle; see
   keys from reaching the game. Only the boot-to-ready swap is animated: a
   reused card drops the button at once, and the card's animations pause while
   it is hidden;
-- sound, reset, flavor, character, and day/night buttons (the flavor picker is
+- sound, reset, color, character, and day/night buttons (the color picker is
   hidden while the [big fat fish](big-fat-fish.md) is out);
 - desktop keyboard/mouse hints;
 - the specimen caption;
@@ -127,14 +127,14 @@ mechanical binding; pointer-down always performs the exact BVH hit. Dragging
 into the tabletop intersects a floor plane while keeping the target on the
 camera ray.
 
-## Flavor picker
+## Color picker
 
-[`FlavorPicker`](../src/app/flavor-picker.ts) builds its options from
-[`src/graphics/character/jelly-flavors.ts`](../src/graphics/character/jelly-flavors.ts). The current
-choices are lime, strawberry, blueberry, and lemon. Each option supplies a
-surface color and three absorption coefficients. Choosing one updates the body
-material and the optical field together, so surface tint and transmitted light
-change as one design decision.
+[`ColorPicker`](../src/app/color-picker.ts) builds its options from
+[`src/graphics/character/jelly-colors.ts`](../src/graphics/character/jelly-colors.ts). The palette
+contains white, red, yellow, green, cyan, blue, and magenta, with green as the
+default. Each option supplies a surface color and three absorption coefficients.
+Choosing one updates the body material and the optical field together, so
+surface tint and transmitted light change as one design decision.
 
 The menu supports click/tap, outside-pointer dismissal, `Escape`, selected
 state via `aria-pressed`, and expanded state via `aria-expanded`. Its controller

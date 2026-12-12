@@ -207,9 +207,9 @@ local reflection parallax responsive while still avoiding a six-view spike in on
 frame. The player itself is hidden from the probe to avoid recursive self-reflection.
 Its `thicknessNode` reads the dynamic
 `opticalThickness` vertex attribute, which is filled asynchronously by the
-optical transport path. The flavor picker updates the surface color and
+optical transport path. The color picker updates the surface color and
 attenuation color together; the attenuation color is derived from the selected
-flavor's RGB absorption coefficients at the material's `.035 m` attenuation
+color's RGB absorption coefficients at the material's `.035 m` attenuation
 distance.
 
 The body mesh is render order 1 and is never replaced with a lower-resolution

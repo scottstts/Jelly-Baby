@@ -5,7 +5,7 @@ import type { FacilityShadows } from '../../facilities/shadows.ts';
 import type { CausticReceivers } from '../../graphics/optics/caustic-receivers.ts';
 import { RefractiveLightField } from '../../graphics/optics/refractive-light.js';
 import { OpticalTransport } from '../../graphics/optics/transport.ts';
-import { JELLY_FLAVORS } from '../../graphics/character/jelly-flavors.ts';
+import { JELLY_COLORS } from '../../graphics/character/jelly-colors.ts';
 import { FIELD } from './layout.ts';
 
 /** Wiring only: the pitch and keeper use the floor and player optical systems. */
@@ -24,7 +24,7 @@ export class SoccerLighting {
     const material=turf.material as MeshPhysicalNodeMaterial,albedo=material.colorNode as Node<'vec3'>;
     turf.userData.groundReceiver=true;turf.receiveCaustics=true;
     caustics.registerGround(turf,albedo,field,fraction,FIELD.y);
-    this.optics=new RefractiveLightField(body.cage.opticalSurface,direction,JELLY_FLAVORS.blueberry.absorption);
+    this.optics=new RefractiveLightField(body.cage.opticalSurface,direction,JELLY_COLORS.Blue.absorption);
     this.transport=new OpticalTransport(this.optics,body,camera,direction,fail,cameraOnlyOpticalHz);
     this.receivers=caustics.addSource(this.optics);this.receivers.enabledNode.value=0;
   }

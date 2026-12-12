@@ -2,7 +2,7 @@
 // Re-run `npm run pack:assets` after changing any runtime asset, then upload
 // the new pack from dev-assets/deployed_pack/ to the asset CDN.
 
-export const ASSET_PACK_FILE="jelly-assets-224ee677be65107c.pak";
+export const ASSET_PACK_FILE="jelly-assets-0fdf89d7b37985d1.pak";
 
 export type AssetPath=
   |"wood_texture/wood_base_4k.jpg"
@@ -27,15 +27,15 @@ export const ASSET_ENTRIES:Readonly<Record<AssetPath,AssetEntry>>={
   "bg_room_studio.rgba16f":{offset:1950464,size:4194304,type:"application/octet-stream",order:1},
   "night.rgba16f":{offset:6144768,size:4194304,type:"application/octet-stream",order:2},
   "model/jelly-baby.bin":{offset:10339072,size:10054256,type:"application/octet-stream",order:3},
-  "model/jelly-baby.json":{offset:20393344,size:1984,type:"application/json",order:4},
-  "wood_texture/wood_normal.png":{offset:20395328,size:1707189,type:"image/png",order:5},
-  "wood_texture/wood_roughness.jpg":{offset:22102528,size:148599,type:"image/jpeg",order:6},
-  "wood_texture/wood_base.jpg":{offset:22251136,size:14112253,type:"image/jpeg",order:7},
-  "model/big-fat-fish.glb":{offset:36363392,size:6686108,type:"model/gltf-binary",order:8},
-  "grass_texture/grass_base.jpg":{offset:43049536,size:1875015,type:"image/jpeg",order:9},
-  "grass_texture/grass_normal.jpg":{offset:44924608,size:2137845,type:"image/jpeg",order:10},
-  "grass_texture/grass_roughness.jpg":{offset:47062464,size:851896,type:"image/jpeg",order:11},
-  "grass_texture/grass_displacement.jpg":{offset:47914368,size:835456,type:"image/jpeg",order:12},
+  "model/jelly-baby.json":{offset:20393344,size:2076,type:"application/json",order:4},
+  "wood_texture/wood_normal.png":{offset:20395456,size:1707189,type:"image/png",order:5},
+  "wood_texture/wood_roughness.jpg":{offset:22102656,size:148599,type:"image/jpeg",order:6},
+  "wood_texture/wood_base.jpg":{offset:22251264,size:14112253,type:"image/jpeg",order:7},
+  "model/big-fat-fish.glb":{offset:36363520,size:6686108,type:"model/gltf-binary",order:8},
+  "grass_texture/grass_base.jpg":{offset:43049664,size:1875015,type:"image/jpeg",order:9},
+  "grass_texture/grass_normal.jpg":{offset:44924736,size:2137845,type:"image/jpeg",order:10},
+  "grass_texture/grass_roughness.jpg":{offset:47062592,size:851896,type:"image/jpeg",order:11},
+  "grass_texture/grass_displacement.jpg":{offset:47914496,size:835456,type:"image/jpeg",order:12},
 };
 
 /** Repository copies Vite emits into dist/: the local source and the CDN fallback. */

@@ -2,9 +2,9 @@ import * as THREE from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import { BabyFace } from './baby-face.ts';
 import type { SoftBody } from '../../physics/soft-body.js';
-import { DEFAULT_JELLY_FLAVOR, JELLY_FLAVORS, type JellyFlavorName } from './jelly-flavors.ts';
+import { DEFAULT_JELLY_COLOR, JELLY_COLORS, type JellyColorName } from './jelly-colors.ts';
 
-export const ABSORPTION=JELLY_FLAVORS[DEFAULT_JELLY_FLAVOR].absorption;
+export const ABSORPTION=JELLY_COLORS[DEFAULT_JELLY_COLOR].absorption;
 
 export class Baby {
   readonly mesh:THREE.Mesh;
@@ -15,13 +15,13 @@ export class Baby {
   constructor(body:SoftBody) {
     this.body=body;
     const material=new THREE.MeshPhysicalNodeMaterial({
-      color:JELLY_FLAVORS[DEFAULT_JELLY_FLAVOR].surface,roughness:.085,metalness:0,transmission:1,thickness:.035,
+      color:JELLY_COLORS[DEFAULT_JELLY_COLOR].surface,roughness:.085,metalness:0,transmission:1,thickness:.035,
       ior:1.35,dispersion:.025,attenuationDistance:.035,
       clearcoat:.42,clearcoatRoughness:.05,envMapIntensity:1.05,
       transparent:false,side:THREE.FrontSide,flatShading:false,
     });
     this.jellyMaterial=material;
-    this.setFlavor(DEFAULT_JELLY_FLAVOR);
+    this.setColor(DEFAULT_JELLY_COLOR);
     material.thicknessNode=attribute('opticalThickness','float');
     this.mesh=new THREE.Mesh(body.surface.geometry,material);
     this.mesh.renderOrder=1;
@@ -33,8 +33,8 @@ export class Baby {
     if(this.jellyMaterial.envMap!==texture){this.jellyMaterial.envMap=texture;this.jellyMaterial.needsUpdate=true;}
     this.jellyMaterial.envMapIntensity=intensity;
   }
-  setFlavor(flavor:JellyFlavorName) {
-    const look=JELLY_FLAVORS[flavor],distance=this.jellyMaterial.attenuationDistance;
+  setColor(color:JellyColorName) {
+    const look=JELLY_COLORS[color],distance=this.jellyMaterial.attenuationDistance;
     this.jellyMaterial.color.set(look.surface);
     this.jellyMaterial.attenuationColor.setRGB(
       Math.exp(-look.absorption[0]*distance),Math.exp(-look.absorption[1]*distance),Math.exp(-look.absorption[2]*distance),

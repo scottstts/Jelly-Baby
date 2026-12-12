@@ -10,7 +10,7 @@ src/
 ├── asset-pack/                  Asset source (CDN pack or repository), generated pack manifest, startup set
 ├── facilities/                  Shared facility contract, collision, sound, shadows, portals, head frame
 ├── graphics/
-│   ├── character/               Jelly body, face, expression, and flavor rendering
+│   ├── character/               Jelly body, face, expression, and color rendering
 │   │   └── fish/                Big fat fish model loading, material, painted face, tail sway, floor shadow
 │   ├── hats/                    Wearable hats: shared fur kit, lion and whale ports, steel bowl, catalog
 │   ├── optics/                  Refractive light field and worker transport

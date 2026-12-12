@@ -27,7 +27,7 @@ export class SoccerFacility implements Facility {
   private readonly lighting:SoccerLighting|undefined;
   constructor(scene:Scene,body:SoftBody,shadows:FacilityShadows,grass?:GrassTextureSet,opticalContext?:{camera:PerspectiveCamera;fail:(error:Error)=>void;cameraOnlyOpticalHz?:number}) {
     this.stadium=new SoccerStadium(false,grass);
-    this.physics=new SoccerPhysics(body);this.goalie=new Baby(this.physics.goalie.body);this.goalie.setFlavor('blueberry');
+    this.physics=new SoccerPhysics(body);this.goalie=new Baby(this.physics.goalie.body);this.goalie.setColor('Blue');
     // FaceSkin binds in the original local rest frame, then follows the placed cage.
     this.physics.goalie.body.updateSurface();this.goalie.update();
     this.collision=new FacilityCollision(body);this.collision.registerBoxes(this.stadium.boxes);

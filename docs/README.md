@@ -36,7 +36,7 @@ portal-linked play worlds, and a deliberately measured optical treatment.
   (fur in the hat frame, density, when fur simulates), the steel bowl, head fitting,
   stands and shadows.
 - [Input, audio, and UI](input-audio-ui.md) — desktop and touch controls,
-  picking, camera behavior, flavor selection, facial animation, sound, and
+  picking, camera behavior, color selection, facial animation, sound, and
   responsive presentation.
 - [Spatial audio](spatial-audio.md) — camera-relative emitters, distance and
   direction cues, and the reference-fitted procedural grass steps.
