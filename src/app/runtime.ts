@@ -15,8 +15,8 @@ import { createRenderer, FLOOR_FOG, resizeView } from '../graphics/scene/rendere
 import { OpticalTransport } from '../graphics/optics/transport.ts';
 import { createComposite } from '../graphics/scene/composite.ts';
 import { FixedStepper } from './fixed-step.ts';
-import { JELLY_FLAVORS } from '../graphics/character/jelly-flavors.ts';
-import { FlavorPicker } from './flavor-picker.ts';
+import { JELLY_COLORS } from '../graphics/character/jelly-colors.ts';
+import { ColorPicker } from './color-picker.ts';
 import { Facilities } from '../facilities/manager.ts';
 import { SwingFacility } from '../worlds/main/facilities/swing/facility.ts';
 import { FacilityShadows } from '../facilities/shadows.ts';
@@ -80,8 +80,8 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   facilities.add(new SwingFacility(worlds.home,body,facilityShadows,sound.facility));
   facilities.add(new TrampolineFacility(worlds.home,body,facilityShadows,sound.facility));
   facilities.add(bed);
-  const flavorPicker=new FlavorPicker(flavor=>{
-    baby.setFlavor(flavor);optics.setAbsorption(JELLY_FLAVORS[flavor].absorption);
+  const colorPicker=new ColorPicker(color=>{
+    baby.setColor(color);optics.setAbsorption(JELLY_COLORS[color].absorption);
   });
   rig.onContact=(speed,foot)=>{
     const soccerField=worlds.inSoccer&&(worlds.soccer?.physics.onField??false);
@@ -272,9 +272,9 @@ export async function startGame(stage:(s:string)=>void,fail:(e:unknown)=>void) {
   const dispose=()=>{
     if(disposed)return;disposed=true;
     lightingMode.dispose();characters.dispose();void renderer.setAnimationLoop(null);input.dispose();sound.dispose();transport.dispose();resizeObserver.disconnect();cancelAnimationFrame(resizeFrame);
-    worlds.dispose();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();composite.dispose();localReflections.dispose();baby.dispose();table.dispose();environment.dispose();optics.dispose();void renderer.dispose();
+    worlds.dispose();facilities.dispose();facilityShadows.dispose();caustics.dispose();colorPicker.dispose();composite.dispose();localReflections.dispose();baby.dispose();table.dispose();environment.dispose();optics.dispose();void renderer.dispose();
   };
   window.addEventListener('pagehide',event=>{if(!event.persisted)dispose();});
   if(import.meta.hot)import.meta.hot.dispose(dispose);
-  return {start,stop:()=>{disposed=true;characters.dispose();worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();flavorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
+  return {start,stop:()=>{disposed=true;characters.dispose();worlds.dispose();lightingMode.dispose();input.clear();facilities.dispose();facilityShadows.dispose();caustics.dispose();colorPicker.dispose();sound.dispose();transport.dispose();localReflections.dispose();void renderer.setAnimationLoop(null);}};
 }

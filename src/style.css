@@ -19,15 +19,15 @@ h1 span{color:#799342}
 .icon-button{width:43px;height:43px;display:grid;place-items:center;border:1px solid #ffffff7a;border-radius:50%;background:#f7f3e74d;backdrop-filter:blur(14px);transition:background .2s,transform .2s}
 .icon-button:hover{background:#fff9;transform:translateY(-1px)}
 .icon-button svg{width:19px;height:19px}
-.flavor-picker{position:relative}
+.color-picker{position:relative}
 .palette-icon{width:20px!important;height:20px!important}
-.flavor-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:3;display:grid;grid-template-columns:repeat(2,max-content);gap:3px;width:max-content;max-width:calc(100vw - 32px);padding:6px;border:1px solid #ffffffa8;border-radius:12px;background:#f7f3e7d9;backdrop-filter:blur(18px);box-shadow:0 9px 24px #4e442915}
-.flavor-menu[hidden]{display:none}
-.flavor-option{display:flex;align-items:center;gap:7px;padding:8px 7px;border:1px solid transparent;border-radius:8px;background:transparent;font-size:10px;letter-spacing:.01em;text-align:left;text-transform:lowercase}
-.flavor-option>span:last-child{white-space:nowrap}
-.flavor-option:hover,.flavor-option[aria-pressed="true"]{background:#fff8}
-.flavor-option[aria-pressed="true"]{border-color:#4e573b40}
-.flavor-option-swatch{width:12px;height:12px;flex:0 0 auto;border:1px solid #39402855;border-radius:50%;background:var(--flavor-color);box-shadow:inset 1px 1px 3px #fff8}
+.color-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:3;display:grid;grid-template-columns:repeat(2,max-content);gap:3px;width:max-content;max-width:calc(100vw - 32px);padding:6px;border:1px solid #ffffffa8;border-radius:12px;background:#f7f3e7d9;backdrop-filter:blur(18px);box-shadow:0 9px 24px #4e442915}
+.color-menu[hidden]{display:none}
+.color-option{display:flex;align-items:center;gap:7px;padding:8px 7px;border:1px solid transparent;border-radius:8px;background:transparent;font-size:10px;letter-spacing:.01em;text-align:left;text-transform:lowercase}
+.color-option>span:last-child{white-space:nowrap}
+.color-option:hover,.color-option[aria-pressed="true"]{background:#fff8}
+.color-option[aria-pressed="true"]{border-color:#4e573b40}
+.color-option-swatch{width:12px;height:12px;flex:0 0 auto;border:1px solid #39402855;border-radius:50%;background:var(--jelly-color);box-shadow:inset 1px 1px 3px #fff8}
 .sound-off,.muted .sound-waves{display:none}.muted .sound-off{display:block}
 .desktop-hints{position:fixed;bottom:34px;left:clamp(25px,4.2vw,64px);display:flex;align-items:center;gap:9px;user-select:none;pointer-events:none;color:#414b34bd}
 .desktop-hints>span:first-child{display:flex;align-items:center;flex-direction:column;gap:3px}
@@ -89,9 +89,9 @@ h2{font:italic 39px Georgia,serif;letter-spacing:-1.6px;font-weight:400;margin:0
 @media(max-width:420px){#loading .loading-title{font-size:40px;letter-spacing:-2px;margin-bottom:32px}}
 @media(max-height:480px){.jelly-mark{width:26px;height:30px;margin-bottom:14px}#loading .loading-title{font-size:32px;letter-spacing:-1.6px;margin:8px 0 20px}.loading-eyebrow{font-size:8px}.loading-foot{display:none}#fatal{max-height:28vh;margin:14px 0}}
 @keyframes breathe{0%,100%{transform:scale(1.05,.93)}50%{transform:scale(.96,1.04)}}
-@media(pointer:coarse),(max-width:700px){.touch-controls{display:flex}.desktop-hints,.specimen{display:none}.masthead{top:max(25px,env(safe-area-inset-top));left:24px}h1{font-size:35px;letter-spacing:-2px}.eyebrow{font-size:7px}.actions{top:max(24px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));gap:6px}.icon-button{width:38px;height:38px}.flavor-menu{top:calc(100% + 8px);max-width:calc(100vw - 28px);padding:5px;gap:2px;border-radius:14px}.flavor-option{min-height:36px;padding:6px;border-radius:9px}}
-@media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.flavor-menu{top:calc(100% + 6px);max-width:calc(100vw - 24px);padding:4px;border-radius:12px}.flavor-option{min-height:32px;padding:5px 6px;font-size:9px;gap:6px}.flavor-option-swatch{width:11px;height:11px}}
-@media(max-width:220px){.flavor-menu{grid-template-columns:minmax(0,1fr);width:min(170px,calc(100vw - 24px))}.flavor-option{min-width:0}.flavor-option>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}}
+@media(pointer:coarse),(max-width:700px){.touch-controls{display:flex}.desktop-hints,.specimen{display:none}.masthead{top:max(25px,env(safe-area-inset-top));left:24px}h1{font-size:35px;letter-spacing:-2px}.eyebrow{font-size:7px}.actions{top:max(24px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));gap:6px}.icon-button{width:38px;height:38px}.color-menu{top:calc(100% + 8px);max-width:calc(100vw - 28px);padding:5px;gap:2px;border-radius:14px}.color-option{min-height:36px;padding:6px;border-radius:9px}}
+@media(pointer:coarse) and (orientation:landscape) and (max-height:600px){.color-menu{top:calc(100% + 6px);max-width:calc(100vw - 24px);padding:4px;border-radius:12px}.color-option{min-height:32px;padding:5px 6px;font-size:9px;gap:6px}.color-option-swatch{width:11px;height:11px}}
+@media(max-width:220px){.color-menu{grid-template-columns:minmax(0,1fr);width:min(170px,calc(100vw - 24px))}.color-option{min-width:0}.color-option>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}}
 @media(max-height:480px) and (pointer:coarse){.masthead{top:16px}h1{font-size:29px;margin-top:7px}.eyebrow{display:none}.touch-controls{bottom:15px}.joystick{width:92px;height:92px}.joystick-track{inset:11px}.joystick-knob{width:40px;height:40px}.jump{width:65px;height:65px}}
 @media(prefers-reduced-motion:reduce){#load-bar span{transition:none}#load-bar.indeterminate span{animation:none;width:100%;opacity:.45}.jelly-mark,#loading.ready #enter{animation:none}#loading,.loading-progress,#enter,.icon-button{transition:none}}
 
@@ -99,12 +99,12 @@ h2{font:italic 39px Georgia,serif;letter-spacing:-1.6px;font-weight:400;margin:0
 #lighting-mode .night-icon,.night-mode #lighting-mode .day-icon{display:none}
 .night-mode #lighting-mode .night-icon{display:block}
 #lighting-mode:disabled,#character:disabled{cursor:progress;opacity:.65}
-/* The fish has one look: no flavours while she is out. The button shows who you switch to. */
-#character .jelly-icon,.fish-character #character .fish-icon,.fish-character #flavor-picker{display:none}
+/* The fish has one look, so the jelly color picker stays hidden while she is out. */
+#character .jelly-icon,.fish-character #character .fish-icon,.fish-character #color-picker{display:none}
 .fish-character #character .jelly-icon{display:block}
 :root.night-mode{color:#e0e4ee;background:#171c2a;color-scheme:dark}
-.night-mode .icon-button,.night-mode .flavor-menu,.night-mode .facility-hint,.night-mode .facility-button,.night-mode .touch-controls button{background:#222b40b8;border-color:#a8b8d24d}
-.night-mode .icon-button:hover,.night-mode .flavor-option:hover,.night-mode .flavor-option[aria-pressed="true"]{background:#53607980}
+.night-mode .icon-button,.night-mode .color-menu,.night-mode .facility-hint,.night-mode .facility-button,.night-mode .touch-controls button{background:#222b40b8;border-color:#a8b8d24d}
+.night-mode .icon-button:hover,.night-mode .color-option:hover,.night-mode .color-option[aria-pressed="true"]{background:#53607980}
 .night-mode .desktop-hints,.night-mode .specimen{color:#c3cde2b8}
 .night-mode kbd{border-color:#a8b8d24d;background:#222b404d}
 .night-mode button:focus-visible{outline-color:#c5d7f2}

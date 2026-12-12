@@ -36,7 +36,7 @@ placement is derived by
 [`src/worlds/toy-track/portal-layout.ts`](../src/worlds/toy-track/portal-layout.ts).
 Only the
 current manager can show prompts, own input or run contacts. The baby, wood,
-environment, flavor, camera controls and optical transport are shared. Leaving
+environment, color, camera controls and optical transport are shared. Leaving
 resets ordinary facilities in that world, but a currently worn dressing-table
 item is explicitly travel-persistent: its visual remains parented to the baby and
 its head attachment continues updating in the toy world. A low-priority toy-world

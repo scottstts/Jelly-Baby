@@ -57,7 +57,7 @@ the dressing table to the shared baby before the first stadium visit cannot
 drop it from that field. The shared carried-attire E action remains available
 according to the usual grounded wearable rules.
 
-The goalkeeper uses an independent clone of the existing cage, the blueberry
+The goalkeeper uses an independent clone of the existing cage, the blue
 material and existing face rendering. Its face binds in the original local rest
 frame before the skin moves to the goal; binding after world placement would
 silently put features in the wrong places. The keeper uses a force-driven foot
@@ -66,7 +66,7 @@ loose-ball challenges, behind-goalie rescue and post-save clearance. Prediction
 still has finite reaction/error, and saves remain bounded by physical movement,
 body lean, reach and jumps. It never teleports to the ball.
 
-The blueberry keeper also has a separate personality layer driving its existing
+The blue keeper also has a separate personality layer driving its existing
 face: it may laugh after saves or during an occasional quiet confident moment,
 and cries after conceding. Small randomized reaction hops are restricted to
 dead-ball restart windows, so the visual variation cannot interrupt live
